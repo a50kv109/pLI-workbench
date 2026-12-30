@@ -32,17 +32,20 @@ PLI проектируется как строгая исследователь�
 
 ---
 
-## 3. Проверки перед отправкой изменений
+## 3. Установка и проверки перед отправкой изменений
 
-Выполните все команды и убедитесь, что ошибок нет:
+Выполните чистую установку и все проверки:
 
 ```bash
+npm ci        # воспроизводимая установка (Node.js >= 22, package-lock.json)
 npm test      # модульные тесты ядра (src/core/engine.test.ts)
 npm run lint  # проверка типов (tsc --noEmit)
 npm run build # production-сборка (vite build)
 ```
 
 Если изменение затрагивает:
+- `package.json` → обновите `package-lock.json` (`npm install --package-lock-only`) и проверьте совместимость peer-зависимостей (при работе через Bun также обновляется `bun.lock`).
 - `src/core/types.ts` или структуру `PliWorkspaceState` → обязательно обновите `validateImportBundle()` в `src/core/engine.ts`, `DATA_MODEL.md` и соответствующий тест round-trip.
 - правила валидации `L6` или комбинаторы `ANY_OF`/`ALL_OF` → добавьте модульные тесты в `src/core/engine.test.ts` и обновите `VALIDATION_AND_TESTING.md`.
 - интерфейс → проверьте отсутствие ошибок в консоли браузера и сохранение корректных формулировок (без скрытия ограничений).
+

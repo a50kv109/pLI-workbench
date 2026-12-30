@@ -62,17 +62,20 @@
 - **Граф LIG:** интерактивен для просмотра, фильтрации, поиска циклов, трассировки `DERIVES_TO` и подсветки `CONFLICTS_WITH`, но не содержит UI для создания/удаления узлов и рёбер. `GUARDED_BY_HOST` отображается визуально без вычисления формальных предикатов.
 - **Редактирование записей:** нет UI-форм для редактирования/удаления существующих механизмов и редактирования существующих `Claim` (поддерживается добавление новых `Claim Variant` и `Evidence`).
 - **История ADR:** в исходном пакете присутствуют `ADR-008`, `ADR-009` и предлагаемый `ADR-010`. Записи `ADR-001..ADR-007` отсутствуют и не восстанавливались вымышленно (см. [docs/adr/README.md](./docs/adr/README.md)).
-- **Метаданные шаблона:** в `package.json` сохранены унаследованные шаблонное имя `react-example`, версия `0.0.0` и неиспользуемые клиентским приложением зависимости (`@google/genai`, `express`, `dotenv`, `@types/express`).
+- **Зависимости шаблона:** в `package.json` имя и версия приведены к `pli-workbench@0.6.2`, а `esbuild` согласован с `vite@^8.3.0` и `tsx@^4.21.0` (`^0.28.0`). Неиспользуемые клиентским кодом шаблонные пакеты (`@google/genai`, `express`, `dotenv`, `@types/express`, `autoprefixer`) пока сохранены для совместимости со средой.
 - **Синхронизация с GitHub и ИИ-функции:** не реализованы на данном этапе (сознательное ограничение Foundation 0.6.2).
 
 ---
 
 ## Быстрый старт
 
+Рекомендуемый менеджер пакетов для воспроизводимой установки из GitHub — **npm** (`Node.js >= 22`, зафиксирован `package-lock.json` v3). В контейнерной среде разработки также поддерживается `bun.lock` (`Bun 1.4.5`).
+
 Фактические скрипты из `package.json`:
 
 ```bash
-npm install      # установка зависимостей
+npm ci           # воспроизводимая чистая установка по package-lock.json
+# либо: npm install
 npm run dev      # запуск dev-сервера (Vite, порт 3000)
 npm run test     # запуск модульных тестов (tsx --test src/core/engine.test.ts)
 npm run lint     # проверка типов TypeScript (tsc --noEmit)
@@ -111,6 +114,8 @@ npm run preview  # предпросмотр собранного dist/
 ├── index.html
 ├── metadata.json
 ├── package.json
+├── package-lock.json
+├── POST_GITHUB_PACKAGING_AUDIT.md
 ├── tsconfig.json
 └── vite.config.ts
 ```
@@ -132,3 +137,4 @@ npm run preview  # предпросмотр собранного dist/
 | [LICENSE](./LICENSE) | Черновик выбора лицензии (требуется решение владельца) |
 | [docs/adr/README.md](./docs/adr/README.md) | Реестр архитектурных решений (`ADR-008`–`ADR-010`) |
 | [docs/audit/PLI_INDEPENDENT_AUDIT_FOUNDATION_0.6.2.md](./docs/audit/PLI_INDEPENDENT_AUDIT_FOUNDATION_0.6.2.md) | Независимый аудит, список дефектов и вердикт готовности |
+| [POST_GITHUB_PACKAGING_AUDIT.md](./POST_GITHUB_PACKAGING_AUDIT.md) | Проверка упаковки после экспорта в GitHub (lock-файлы, зависимости, чистый `npm ci`) |
