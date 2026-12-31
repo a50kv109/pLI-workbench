@@ -158,6 +158,7 @@ Strict mutually exclusive partition across every generated `PliWorkspaceState`:
 - **Bucket `overlapping_scope_dispute`:** `true` iff there exists a `DisputeSetRecord` with either:
   - `>= 2` resolved `claimIds` where `effectiveScope(cA)` and `effectiveScope(cB)` satisfy rule (1), (2), or (3) AND `(cA.determinacy !== cB.determinacy || normalize(cA.statement) !== normalize(cB.statement))`; **OR**
   - `>= 1` resolved `claimId` having `>= 1` `ClaimVariant` (inheriting `effectiveScope(parentClaim)`) where `(v.determinacy !== parentClaim.determinacy || normalize(v.statement) !== normalize(parentClaim.statement))` (or two variants differing from each other).
+- **Phase 2.2 Fingerprint Consistency (`F-01` ↔ `W-08`):** `w08OverlapPresent` MUST be evaluated directly on the **real normalized `anchorScope` (or inherited `parentClaim.anchorScope`) and real normalized `statement`** before raw text is discarded in `stateFingerprint`. `anchorScopeClass` (`SC*`) captures exact normalized equality only and MUST NEVER substitute for `W-08` lexical overlap; `wlOrbitToken` (`ST_G*`) denotes WL structural orbit symmetry only and MUST NEVER merge distinct normalized statements.
 - **Explicit limitation:** String/token overlap of unstructured `anchorScope` is **NOT** a proof of formal semantic intersection or logical contradiction. Never report lexical overlap as `VERIFIED` semantic conflict resolution; structured scope modeling remains deferred to `P1-strict`.
 
 ### 4.3 W-09 — `disjoint_source_present` (Including `ClaimVariant.sourceIds`)
@@ -409,6 +410,6 @@ Comparison verified directly against `src/core/engine.ts:1279–1323` and `:1385
 
 ## 7. Gate Decision Request
 
-- Correction Phases 1 (`F-01 / F-02`), 2 (`W-05`, `W-07..W-12`, `W-01..W-04`, `W-06`), and 2.1 (`F-01` projection/`statementClass`/tie-handling, `W-05` full `P(d)` language check, `W-10` normative vs `SPEC_AMBIGUITY` governance separation) are now cross-aligned across `docs/transfer/B03_DESIGN_BINDING_GATE.md`, `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md`, and `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md`.
+- Correction Phases 1 (`F-01 / F-02`), 2 (`W-05`, `W-07..W-12`, `W-01..W-04`, `W-06`), 2.1 (`F-01` projection/`statementClass`/tie-handling, `W-05` full `P(d)` language check, `W-10` normative vs `SPEC_AMBIGUITY` governance separation), and 2.2 (`Equivalence Class Consistency Review`: strict separation of unmerged String Equivalence Classes from WL Structural Twin Orbits, full equality-topology preservation, `W-08` direct normalized text evaluation, and split `canonicalTieSummary`) are now cross-aligned across `docs/transfer/B03_DESIGN_BINDING_GATE.md`, `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md`, and `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md`.
 - Ready for independent re-audit and **Human Owner GO / NO-GO**.
 - **Step 2 (`M2 Coding`), `M3`, `M4`, and `P1-strict` remain LOCKED.** No implementation code for `property-generators.ts` or `engine.properties.test.ts` has been written.
