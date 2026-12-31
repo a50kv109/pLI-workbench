@@ -199,6 +199,7 @@ Full specification: **`docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md
   B03_SEED=<seed> B03_PROFILE=<fast|deep> B03_ITERATION=<iteration> B03_INVARIANT=<invariantId> npx tsx --test src/core/engine.properties.test.ts
   ```
 - **Artifact cap:** Max **`20`** deduplicated counterexample JSON files under `tests/properties/counterexamples/` (max **`64 KB`** per file). Additional violations beyond the cap are counted in the summary without overflowing the repo.
+- **Mandatory Step 2 fingerprint regression cases (Phase 2.3):** future `engine.properties.test.ts` (still **LOCKED**) MUST include deterministic assertions covering **Case C** (`ClaimVariant` WL connectivity $V_3$ vs $V_4$) and **Case E** (`DX` dangling multiplicity & incidence $D_1$ vs $D_2$) alongside **Case A/B** and **Case D** (`B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md` §1.9).
 
 ---
 
@@ -410,6 +411,6 @@ Comparison verified directly against `src/core/engine.ts:1279–1323` and `:1385
 
 ## 7. Gate Decision Request
 
-- Correction Phases 1 (`F-01 / F-02`), 2 (`W-05`, `W-07..W-12`, `W-01..W-04`, `W-06`), 2.1 (`F-01` projection/`statementClass`/tie-handling, `W-05` full `P(d)` language check, `W-10` normative vs `SPEC_AMBIGUITY` governance separation), and 2.2 (`Equivalence Class Consistency Review`: strict separation of unmerged String Equivalence Classes from WL Structural Twin Orbits, full equality-topology preservation, `W-08` direct normalized text evaluation, and split `canonicalTieSummary`) are now cross-aligned across `docs/transfer/B03_DESIGN_BINDING_GATE.md`, `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md`, and `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md`.
+- Correction Phases 1 (`F-01 / F-02`), 2 (`W-05`, `W-07..W-12`, `W-01..W-04`, `W-06`), 2.1 (`F-01` projection/`statementClass`/tie-handling, `W-05` full `P(d)` language check, `W-10` normative vs `SPEC_AMBIGUITY` governance separation), 2.2 (`Equivalence Class Consistency Review`), and **2.3 (`F-01` Structural Completeness Correction**: `ClaimVariant` & `LigEdge` as first-class WL nodes, `DX` dangling classes in `stringEquivalenceClasses`, formal `L0`/typed-edge/`ownerRoleMultiset` schemas, `K_struct` vs `K_engine` reconciliation without touching frozen `engine.ts`, and mandatory future regression cases C & E) are now cross-aligned across `docs/transfer/B03_DESIGN_BINDING_GATE.md`, `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md`, and `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md`.
 - Ready for independent re-audit and **Human Owner GO / NO-GO**.
 - **Step 2 (`M2 Coding`), `M3`, `M4`, and `P1-strict` remain LOCKED.** No implementation code for `property-generators.ts` or `engine.properties.test.ts` has been written.

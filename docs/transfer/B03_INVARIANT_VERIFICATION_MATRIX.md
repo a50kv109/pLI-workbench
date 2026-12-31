@@ -1,7 +1,7 @@
 # B03_INVARIANT_VERIFICATION_MATRIX.md
 
-- **Status:** `PHASE_2_2_READY_FOR_REAUDIT` (all target symbols verified directly against frozen `src/core/engine.ts` and `src/core/types.ts`; awaiting independent re-audit & Human Owner GO before Step 2 coding)
-- **Package ID:** `PLI-B05-B03-TRANSFER-V2.2` (`Step 1` + Phase 1 `F-01/F-02` + Phase 2 `W-05, W-07..W-12` + Phase 2.1 `F-01/W-05/W-10` + Phase 2.2 `Equivalence Class Consistency`)
+- **Status:** `PHASE_2_3_READY_FOR_REAUDIT` (all target symbols verified directly against frozen `src/core/engine.ts` and `src/core/types.ts`; awaiting independent re-audit & Human Owner GO before Step 2 coding)
+- **Package ID:** `PLI-B05-B03-TRANSFER-V2.2` (`Step 1` + Phase 1 `F-01/F-02` + Phase 2 `W-05, W-07..W-12` + Phase 2.1/2.2 Consistency + Phase 2.3 `F-01 Structural Completeness Correction`)
 - **Related Specs:** `docs/transfer/B03_DESIGN_BINDING_GATE.md`, `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md`
 - **Note:** Mutation-based Detection Proof (`M4`) is **DEFERRED** and allowed **ONLY** in a separate repository copy or temporary branch outside Freeze. Zero edits to `src/core/engine.ts` are permitted in Step 1 or Step 2.
 
@@ -40,9 +40,9 @@ Every B-03 observation separates **four distinct analytical layers** before assi
 
 Plus **`INSUFFICIENT_DATA`** *(отсутствие достаточных данных / неклассифицируемое состояние)* when the input lacks required entities/branches for a verdict or fails deterministic bucket classification (`UNCLASSIFIABLE` forces `diversityOk = false`).
 
-## 4. Step 1 / Phase 2.2 Binding Verification Summary
+## 4. Step 1 / Phase 2.3 Binding Verification Summary
 
 - All `TO BE BOUND` placeholders from the transfer package v2.2 template remain bound to verified exported symbols and exact line numbers from frozen `src/core/engine.ts` (`1666` lines) and `src/core/types.ts` (`384` lines).
-- Phase 2.1 (`F-01` projection/`statementClass`/tie-handling, `W-05` full `P(d)` language check, `W-10` 4-layer governance separation) and Phase 2.2 (`Equivalence Class Consistency`: unmerged String Equivalence Classes vs WL Structural Twin Orbits, equality-topology preservation, `W-08` real normalized scope/statement evaluation) are incorporated cleanly without modifying any source code or Freeze files.
+- Phase 2.1–2.3 updates (`F-01` projection/`statementClass`, `W-05` `P(d)` language check, `W-10` 4-layer governance, unmerged String Equivalence Classes vs WL Structural Twin Orbits, `ClaimVariant`/`LigEdge` WL nodes, `DX` dangling classes, formal `L0`/edge/`ownerRoleMultiset` schemas, `K_struct` vs `K_engine` reconciliation, and mandatory future B-03 regression cases C & E) are incorporated cleanly without modifying any source code or Freeze files.
 - `FutureModelGenerator` and `P1-strict` fields remain strictly excluded. **Step 2 (`M2 Coding`) remains LOCKED.**
 
