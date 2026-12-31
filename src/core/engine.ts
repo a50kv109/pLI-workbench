@@ -1085,14 +1085,16 @@ export function computeAxisComparisonStats(
   const axisMechs = state.mechanisms.filter(
     (m) => m.languageId === languageId && m.axisIds.includes(axisId)
   );
-  const validClaimIds = new Set(state.claims.map((c) => c.id));
+  const langClaimIds = new Set(
+    state.claims.filter((c) => c.languageId === languageId).map((c) => c.id)
+  );
   const sourceMap = new Map(state.sources.map((s) => [s.id, s]));
 
   const claimIdSet = new Set<string>();
   const sourceIdSet = new Set<string>();
   for (const m of axisMechs) {
     for (const cid of m.linkedClaimIds) {
-      if (validClaimIds.has(cid)) claimIdSet.add(cid);
+      if (langClaimIds.has(cid)) claimIdSet.add(cid);
     }
     for (const sid of m.linkedSourceIds) {
       if (sourceMap.has(sid)) sourceIdSet.add(sid);
@@ -1117,9 +1119,6 @@ export function computeAxisComparisonStats(
     sourcesByScopeLayer[layer] = (sourcesByScopeLayer[layer] ?? 0) + 1;
   }
 
-  const langClaimIds = new Set(
-    state.claims.filter((c) => c.languageId === languageId).map((c) => c.id)
-  );
   const totalLanguageEvidence = state.evidence.filter((ev) =>
     langClaimIds.has(ev.claimId)
   ).length;

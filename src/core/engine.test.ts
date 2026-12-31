@@ -424,3 +424,29 @@ test('P0-6: computeAxisComparisonStats deduplicates shared claims/evidence and s
   assert.equal(classifySourceScopePrefix('[CORE] JLS 21'), 'CORE');
   assert.equal(classifySourceScopePrefix('[RUNTIME] HotSpot'), 'RUNTIME');
 });
+
+test('P0-6 regression: computeAxisComparisonStats excludes cross-language claims, evidence, and evidence-derived sources', () => {
+  const state = cloneSeed();
+  // Accidentally link Rust claim CLM-RUST-01 (which has EV-RUST-01 -> SRC-RUST-REF) to a Python mechanism
+  state.mechanisms.push({
+    id: 'MECH-PY-CROSS-LANG',
+    languageId: 'lang-python',
+    languageVersion: '3.11',
+    name: 'Python mech with stray Rust claim',
+    category: 'Test',
+    description: 'Regression check',
+    axisIds: ['AX-MOD'],
+    contextKind: 'NORMATIVE',
+    linkedClaimIds: ['CLM-PY-01', 'CLM-RUST-01'],
+    linkedSourceIds: [],
+    dataTag: 'DRAFT',
+  });
+
+  const stats = computeAxisComparisonStats(state, 'lang-python', 'AX-MOD');
+  assert.deepEqual(stats.uniqueClaimIds, ['CLM-PY-01']);
+  assert.deepEqual(stats.uniqueEvidenceIds, ['EV-PY-01']);
+  assert.deepEqual(stats.uniqueSourceIds, ['SRC-CPY-DOCS']);
+  assert.equal(stats.totalLanguageClaims, 1);
+  assert.equal(stats.totalLanguageEvidence, 1);
+});
+
