@@ -207,7 +207,7 @@ export function OverviewModule({ state, onNavigate }: OverviewModuleProps) {
             </table>
           </div>
           <p className="text-xs text-slate-500">
-            Профили разделяют три независимых измерения: Опр. (DETERMINATE, L1) / Покр. (оси с Claim, L4) / Вериф. (VERIFIED Evidence). Неизученные координаты имеют статус UNKNOWN или INSUFFICIENT_DATA.
+            Профили разделяют три независимых измерения: Опр. (DETERMINATE, L1) / Покр. (оси с Claim, L4) / Вериф. (Claim проходит canVerifyClaim(), наличие scopeCoverage без формальной проверки anchorScope). Неизученные координаты имеют статус UNKNOWN или INSUFFICIENT_DATA.
           </p>
         </section>
 

@@ -774,6 +774,18 @@ export function runL6Validation(
           entityRef: d.id,
           languageId: d.languageId,
         });
+      } else {
+        semantic.push({
+          id: `sem-dispute-unattested-resolution-${d.id}`,
+          contour: 'SEMANTIC',
+          severity: 'WARNING',
+          code: 'SEM-DISPUTE-RESOLUTION-UNATTESTED',
+          title: `Основание разрешения спора не формализовано в схеме (${d.id})`,
+          description:
+            'Все участвующие Claims имеют VERIFIED Evidence (с VERIFIED Source и заполненным scopeCoverage), но это НЕ доказывает, что противоречие между ними действительно разрешено: текущая схема не хранит resolutionKind/resolutionEvidenceIds и не сопоставляет scopeCoverage с Claim.anchorScope.',
+          entityRef: d.id,
+          languageId: d.languageId,
+        });
       }
     }
   }
@@ -960,20 +972,32 @@ export function runL6Validation(
             languageId: l.id,
           });
         } else {
-          const hasVerifiedEv = stats.uniqueEvidenceIds.some((eid) => {
-            const ev = state.evidence.find((x) => x.id === eid);
-            if (!ev || ev.dataTag !== 'VERIFIED' || ev.scopeCoverage.length === 0) return false;
-            const src = state.sources.find((s) => s.id === ev.sourceId);
-            return Boolean(src && src.dataTag === 'VERIFIED');
-          });
-          if (!hasVerifiedEv) {
+          const hasVerifiableClaim = stats.uniqueClaimIds.some(
+            (cid) => canVerifyClaim(state, cid).allowed
+          );
+          const hasAnyVerifiedEvRecord = stats.uniqueEvidenceIds.some((eid) =>
+            hasVerifiedEvidenceRecordWithScopeCoverage(state, eid)
+          );
+          if (!hasVerifiableClaim && hasAnyVerifiedEvRecord) {
+            evidenceFindings.push({
+              id: `ev-axis-claim-blocked-${l.id}-${axis.id}`,
+              contour: 'EVIDENCE',
+              severity: 'WARNING',
+              code: 'EV-AXIS-CLAIM-NOT-VERIFIABLE',
+              title: `Ось DETERMINATE не верифицирована: ни один Claim не проходит проверку (${l.name} / ${axis.id})`,
+              description:
+                'На оси есть Evidence со статусом VERIFIED и заполненным scopeCoverage, но ни одно связанное утверждение не проходит canVerifyClaim() (например, из-за активного Dispute Set, статуса не DETERMINATE или RUNTIME_OBSERVATION на NORMATIVE). Соответствие scopeCoverage значению anchorScope формально не проверяется.',
+              entityRef: `${l.id}/${axis.id}`,
+              languageId: l.id,
+            });
+          } else if (!hasVerifiableClaim) {
             evidenceFindings.push({
               id: `ev-axis-demo-only-${l.id}-${axis.id}`,
               contour: 'EVIDENCE',
               severity: 'INFO',
               code: 'EV-AXIS-DEMO-OR-DRAFT-ONLY',
               title: `Ось DETERMINATE опирается только на DEMO/DRAFT (${l.name} / ${axis.id})`,
-              description: `Свидетельства привязаны (${stats.uniqueEvidenceIds.length} шт.), но ни одно из них ещё не имеет статуса VERIFIED с подтверждённым источником.`,
+              description: `Свидетельства привязаны (${stats.uniqueEvidenceIds.length} шт.), но ни одно из них ещё не имеет статуса VERIFIED с подтверждённым источником и заполненным scopeCoverage (соответствие anchorScope формально не проверяется).`,
               entityRef: `${l.id}/${axis.id}`,
               languageId: l.id,
               isInformationalOnly: true,
@@ -1217,9 +1241,20 @@ export function computeAxisComparisonStats(
 export interface GuardResult {
   allowed: boolean;
   reasons: string[];
+  /**
+   * Honest model-limit caveats when a guard allows an action under the current schema
+   * without formally proving stronger properties (e.g., scope alignment or conflict resolution).
+   */
+  caveats?: string[];
 }
 
-function isEvidenceVerifiedAndUsable(
+/**
+ * Checks presence of a VERIFIED Evidence record linked to a VERIFIED Source with
+ * non-empty trimmed scopeCoverage.
+ * NOTE (P1-core-review-fix): Does NOT formally prove that scopeCoverage matches Claim.anchorScope
+ * because the current schema has no structured scope-alignment model (deferred to P1-strict).
+ */
+function hasVerifiedEvidenceRecordWithScopeCoverage(
   state: PliWorkspaceState,
   evidenceId: string,
   expectedClaimId?: string
@@ -1228,7 +1263,7 @@ function isEvidenceVerifiedAndUsable(
   if (!ev) return false;
   if (expectedClaimId && ev.claimId !== expectedClaimId) return false;
   if (ev.dataTag !== 'VERIFIED') return false;
-  if (ev.scopeCoverage.length === 0) return false;
+  if (!ev.scopeCoverage.some((s) => s.trim().length > 0)) return false;
   const src = state.sources.find((s) => s.id === ev.sourceId);
   if (!src || src.dataTag !== 'VERIFIED') return false;
   return true;
@@ -1238,7 +1273,8 @@ function isEvidenceVerifiedAndUsable(
  * P1-core domain guard (fail-closed, no types.ts changes):
  * A Claim may be marked VERIFIED only if it is DETERMINATE, has no active DisputeSet,
  * does not promote RUNTIME_OBSERVATION to NORMATIVE, and links to at least one
- * existing VERIFIED Evidence backed by a VERIFIED Source with non-empty scopeCoverage.
+ * existing VERIFIED Evidence backed by a VERIFIED Source with non-empty scopeCoverage
+ * (presence of scopeCoverage only — formal match with anchorScope is not checked in P1-core).
  */
 export function canVerifyClaim(state: PliWorkspaceState, claimId: string): GuardResult {
   const claim = state.claims.find((c) => c.id === claimId);
@@ -1263,17 +1299,27 @@ export function canVerifyClaim(state: PliWorkspaceState, claimId: string): Guard
   }
 
   const usableVerifiedEv = claim.evidenceIds.filter((eid) =>
-    isEvidenceVerifiedAndUsable(state, eid, claim.id)
+    hasVerifiedEvidenceRecordWithScopeCoverage(state, eid, claim.id)
   );
   if (claim.evidenceIds.length === 0) {
     reasons.push('К утверждению не прикреплено ни одного Evidence.');
   } else if (usableVerifiedEv.length === 0) {
     reasons.push(
-      'Нет ни одного пригодного Evidence со статусом VERIFIED, непустым scopeCoverage и источником VERIFIED (DRAFT/DEMO не допускаются).'
+      'Нет ни одного Evidence со статусом VERIFIED, заполненным scopeCoverage и источником VERIFIED (DRAFT/DEMO не допускаются; соответствие scopeCoverage значению anchorScope текущей схемой не проверяется).'
     );
   }
 
-  return { allowed: reasons.length === 0, reasons };
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+    ...(reasons.length === 0
+      ? {
+          caveats: [
+            'Проверено наличие непустого scopeCoverage у VERIFIED Evidence; формальное соответствие значению Claim.anchorScope текущей схемой не доказывается.',
+          ],
+        }
+      : {}),
+  };
 }
 
 /**
@@ -1308,18 +1354,33 @@ export function canVerifyAxisEntry(
     const hasVerifiedClaim = stats.uniqueClaimIds.some((cid) => canVerifyClaim(state, cid).allowed);
     if (!hasVerifiedClaim) {
       reasons.push(
-        `Ни одно из связанных с осью ${axisId} утверждений ${lang.name} не проходит проверку VERIFIED (требуется VERIFIED Evidence от VERIFIED Source с заполненным scopeCoverage).`
+        `Ни одно из связанных с осью ${axisId} утверждений ${lang.name} не проходит проверку canVerifyClaim() (требуется DETERMINATE Claim без активного Dispute Set, с VERIFIED Evidence от VERIFIED Source и заполненным scopeCoverage).`
       );
     }
   }
 
-  return { allowed: reasons.length === 0, reasons };
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+    ...(reasons.length === 0
+      ? {
+          caveats: [
+            'Проверено наличие заполненного scopeCoverage у VERIFIED Evidence; формальное соответствие Claim.anchorScope текущей схемой не доказывается.',
+          ],
+        }
+      : {}),
+  };
 }
 
 /**
  * P1-core domain guard for closing a DisputeSet (RESOLVED_WITH_PROOF).
  * Strictly rejects DEMO/DRAFT Evidence and formal ADR links without proof.
  * Never mutates Claim.determinacy or ClaimVariant.determinacy.
+ *
+ * NOTE (P1-core-review-fix): Passing this guard proves ONLY that every linked Claim has
+ * at least one VERIFIED Evidence record with a VERIFIED Source and non-empty scopeCoverage.
+ * It does NOT prove that the logical contradiction between conflicting Claims is resolved
+ * (fields resolutionKind / resolutionEvidenceIds belong to deferred P1-strict).
  */
 export function canResolveDisputeSet(
   state: PliWorkspaceState,
@@ -1350,7 +1411,7 @@ export function canResolveDisputeSet(
   const unprovenClaimIds: string[] = [];
   for (const claim of validClaims) {
     const hasVerifiedProof = claim.evidenceIds.some((eid) =>
-      isEvidenceVerifiedAndUsable(state, eid, claim.id)
+      hasVerifiedEvidenceRecordWithScopeCoverage(state, eid, claim.id)
     );
     if (!hasVerifiedProof) {
       unprovenClaimIds.push(claim.id);
@@ -1358,11 +1419,22 @@ export function canResolveDisputeSet(
   }
   if (validClaims.length > 0 && unprovenClaimIds.length > 0) {
     reasons.push(
-      `У спорящих утверждений (${unprovenClaimIds.join(', ')}) нет пригодного Evidence со статусом VERIFIED, непустым scopeCoverage и источником VERIFIED (DEMO/DRAFT и ссылка на ADR не закрывают спор).`
+      `У спорящих утверждений (${unprovenClaimIds.join(', ')}) нет Evidence со статусом VERIFIED, заполненным scopeCoverage и источником VERIFIED (DEMO/DRAFT и ссылка на ADR не закрывают спор).`
     );
   }
 
-  return { allowed: reasons.length === 0, reasons };
+  return {
+    allowed: reasons.length === 0,
+    reasons,
+    ...(reasons.length === 0
+      ? {
+          caveats: [
+            'Проверено только наличие VERIFIED Evidence (с VERIFIED Source и заполненным scopeCoverage) у каждого Claim спора. Это НЕ подтверждает, что противоречие между утверждениями действительно разрешено (в схеме нет полей resolutionKind / resolutionEvidenceIds).',
+            'Наличие заполненного scopeCoverage не доказывает его формальное соответствие значению Claim.anchorScope.',
+          ],
+        }
+      : {}),
+  };
 }
 
 export interface AxisSupportStatus {
@@ -1370,9 +1442,15 @@ export interface AxisSupportStatus {
   state: DeterminacyState;
   dataTag: PliWorkspaceState['languages'][number]['axes'][AxisId]['dataTag'];
   claimCount: number;
+  verifiedClaimCount: number;
   evidenceCount: number;
   verifiedEvidenceCount: number;
-  supportLevel: 'VERIFIED' | 'DEMO_OR_DRAFT' | 'UNSUPPORTED' | 'NOT_DETERMINATE';
+  supportLevel:
+    | 'VERIFIED'
+    | 'CLAIM_NOT_VERIFIABLE'
+    | 'DEMO_OR_DRAFT'
+    | 'UNSUPPORTED'
+    | 'NOT_DETERMINATE';
 }
 
 export interface ProfileThreeDimensions {
@@ -1388,16 +1466,19 @@ export interface ProfileThreeDimensions {
   determinateWithoutClaimsCount: number;
   determinateWithEvidenceCount: number;
   determinateWithoutEvidenceCount: number;
-  // 3. Verification (strict VERIFIED Evidence + Source)
+  // 3. Verification (strict: at least one same-language Claim passes canVerifyClaim())
   determinateWithVerifiedEvidenceCount: number;
   verifiedAxesCount: number;
+  blockedByClaimDeterminateCount: number;
   demoOrDraftDeterminateCount: number;
   axes: AxisSupportStatus[];
 }
 
 /**
- * P1-core three-dimension profile integrity breakdown:
- * Separates Determination (L1), Coverage (L4), and Verification (VERIFIED proof).
+ * P1-core-review-fix three-dimension profile integrity breakdown:
+ * Separates Determination (L1), Coverage (L4), and Verification.
+ * An axis reaches supportLevel = 'VERIFIED' ONLY if at least one linked same-language Claim
+ * passes canVerifyClaim() (not merely on presence of a VERIFIED Evidence record).
  */
 export function computeProfileThreeDimensions(
   state: PliWorkspaceState,
@@ -1417,6 +1498,7 @@ export function computeProfileThreeDimensions(
   let determinateWithoutEvidenceCount = 0;
   let determinateWithVerifiedEvidenceCount = 0;
   let verifiedAxesCount = 0;
+  let blockedByClaimDeterminateCount = 0;
   let demoOrDraftDeterminateCount = 0;
 
   if (lang) {
@@ -1426,9 +1508,12 @@ export function computeProfileThreeDimensions(
       const tag = entry?.dataTag ?? 'DRAFT';
       const stats = computeAxisComparisonStats(state, languageId, axis.id);
       const claimCount = stats.uniqueClaimIds.length;
+      const verifiedClaimCount = stats.uniqueClaimIds.filter(
+        (cid) => canVerifyClaim(state, cid).allowed
+      ).length;
       const evidenceCount = stats.uniqueEvidenceIds.length;
       const verifiedEvidenceCount = stats.uniqueEvidenceIds.filter((eid) =>
-        isEvidenceVerifiedAndUsable(state, eid)
+        hasVerifiedEvidenceRecordWithScopeCoverage(state, eid)
       ).length;
 
       if (claimCount > 0) axesWithClaimsCount += 1;
@@ -1444,9 +1529,12 @@ export function computeProfileThreeDimensions(
         if (evidenceCount > 0) determinateWithEvidenceCount += 1;
         else determinateWithoutEvidenceCount += 1;
 
-        if (claimCount > 0 && verifiedEvidenceCount > 0) {
+        if (verifiedClaimCount > 0) {
           determinateWithVerifiedEvidenceCount += 1;
           supportLevel = 'VERIFIED';
+        } else if (claimCount > 0 && verifiedEvidenceCount > 0) {
+          blockedByClaimDeterminateCount += 1;
+          supportLevel = 'CLAIM_NOT_VERIFIABLE';
         } else if (claimCount > 0 && evidenceCount > 0) {
           demoOrDraftDeterminateCount += 1;
           supportLevel = 'DEMO_OR_DRAFT';
@@ -1466,6 +1554,7 @@ export function computeProfileThreeDimensions(
         state: st,
         dataTag: tag,
         claimCount,
+        verifiedClaimCount,
         evidenceCount,
         verifiedEvidenceCount,
         supportLevel,
@@ -1486,6 +1575,7 @@ export function computeProfileThreeDimensions(
     determinateWithoutEvidenceCount,
     determinateWithVerifiedEvidenceCount,
     verifiedAxesCount,
+    blockedByClaimDeterminateCount,
     demoOrDraftDeterminateCount,
     axes,
   };

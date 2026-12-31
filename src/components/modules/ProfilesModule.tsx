@@ -303,14 +303,16 @@ export function ProfilesModule({
                   <p className="font-mono text-xl font-semibold tabular-nums text-slate-900">
                     {dims.determinateWithVerifiedEvidenceCount}/{dims.totalAxes}
                   </p>
-                  <p className="text-[11px] leading-snug text-slate-500 tabular-nums">
-                    VERIFIED · {dims.demoOrDraftDeterminateCount} DEMO/DRAFT
+                  <p className={`text-[11px] leading-snug tabular-nums ${dims.blockedByClaimDeterminateCount > 0 ? 'font-medium text-amber-800' : 'text-slate-500'}`}>
+                    {dims.blockedByClaimDeterminateCount > 0
+                      ? `canVerifyClaim · ${dims.blockedByClaimDeterminateCount} блок. · ${dims.demoOrDraftDeterminateCount} DEMO/DRAFT`
+                      : `canVerifyClaim · ${dims.demoOrDraftDeterminateCount} DEMO/DRAFT`}
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                 <p className="text-[11px] text-slate-500">
-                  Определённость, покрытие и верификация учитываются раздельно.
+                  Определённость, покрытие и верификация учитываются раздельно. Проверяется наличие scopeCoverage (не совпадение anchorScope).
                 </p>
                 <button
                   type="button"
@@ -348,6 +350,11 @@ export function ProfilesModule({
                                 · Нет Claim/Evidence
                               </span>
                             )}
+                            {support && support.supportLevel === 'CLAIM_NOT_VERIFIABLE' && (
+                              <span className="font-mono text-[11px] font-medium text-amber-800">
+                                · Claim не проходит canVerifyClaim ({support.verifiedEvidenceCount} VERIFIED E)
+                              </span>
+                            )}
                             {support && support.supportLevel === 'DEMO_OR_DRAFT' && (
                               <span className="font-mono text-[11px] text-slate-500">
                                 · Опора: DEMO/DRAFT ({support.evidenceCount}E)
@@ -355,7 +362,7 @@ export function ProfilesModule({
                             )}
                             {support && support.supportLevel === 'VERIFIED' && (
                               <span className="font-mono text-[11px] font-medium text-teal-800">
-                                · Подтв. VERIFIED ({support.verifiedEvidenceCount}E)
+                                · Подтв. ({support.verifiedClaimCount}C · {support.verifiedEvidenceCount}E, scopeCoverage заполнен)
                               </span>
                             )}
                           </div>

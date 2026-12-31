@@ -615,7 +615,7 @@ export function ClaimsModule({
         <div className="space-y-4">
           <div className="flex flex-col gap-3 border border-slate-200 bg-white p-4 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
             <p>
-              Жизненный цикл Dispute Set состоит из 7 стадий. Ссылка на ADR (<span className="font-mono">ADR_REFERENCED</span>) и записи <span className="font-mono">DEMO/DRAFT</span> НЕ подменяют доказательство разрешения (<span className="font-mono">RESOLVED_WITH_PROOF</span>). Смена стадии группы не изменяет автоматически статус отдельных Claim и ClaimVariant.
+              Жизненный цикл Dispute Set состоит из 7 стадий. Ссылка на ADR (<span className="font-mono">ADR_REFERENCED</span>) и записи <span className="font-mono">DEMO/DRAFT</span> НЕ подменяют доказательство разрешения (<span className="font-mono">RESOLVED_WITH_PROOF</span>). Даже при наличии <span className="font-mono">VERIFIED</span> Evidence у всех Claims текущая схема не доказывает, что противоречие между ними действительно разрешено (и что <span className="font-mono">scopeCoverage</span> соответствует <span className="font-mono">anchorScope</span>). Смена стадии группы не изменяет автоматически статус отдельных Claim и ClaimVariant.
             </p>
             <button
               type="button"
@@ -683,6 +683,14 @@ export function ClaimsModule({
                     {disputeGuardErrors[d.id].map((reason, idx) => (
                       <p key={idx}>• {reason}</p>
                     ))}
+                  </div>
+                )}
+                {d.stage === 'RESOLVED_WITH_PROOF' && (
+                  <div className="space-y-1 border border-amber-300 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+                    <p className="font-semibold">Ограничение текущей схемы (P1-core-review-fix):</p>
+                    <p>
+                      Проверка подтверждает только наличие VERIFIED Evidence (с VERIFIED Source и заполненным <span className="font-mono">scopeCoverage</span>) у каждого Claim, но НЕ доказывает, что противоречие между утверждениями разрешено, и НЕ сопоставляет <span className="font-mono">scopeCoverage</span> с <span className="font-mono">anchorScope</span>.
+                    </p>
                   </div>
                 )}
                 {/* 7-stage progress line */}

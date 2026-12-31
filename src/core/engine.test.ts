@@ -599,4 +599,85 @@ test('P1-core: DETERMINATE axis without Claim/Evidence triggers WARNING (INCOMPL
   );
 });
 
+test('P1-core-review-fix: profile VERIFIED metric and L6 reject axis when Claim fails canVerifyClaim() despite VERIFIED Evidence', () => {
+  const state = cloneSeed();
+  // Give Rust CLM-RUST-01 VERIFIED Source & Evidence with non-empty scopeCoverage...
+  state.sources.find((s) => s.id === 'SRC-RUST-REF')!.dataTag = 'VERIFIED';
+  state.evidence.find((e) => e.id === 'EV-RUST-01')!.dataTag = 'VERIFIED';
+
+  // ...but place CLM-RUST-01 in an active DisputeSet so canVerifyClaim() is FALSE
+  state.disputeSets.push({
+    id: 'DSP-RUST-BLOCK',
+    title: 'Active dispute blocks axis verification',
+    languageId: 'lang-rust',
+    claimIds: ['CLM-RUST-01'],
+    stage: 'SCOPE_ANALYSIS',
+    summary: 'Contradiction not yet resolved',
+    blockingReason: 'Needs formal resolution',
+    dataTag: 'DRAFT',
+  });
+
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, false);
+  assert.equal(canVerifyAxisEntry(state, 'lang-rust', 'AX-RES', 'DETERMINATE').allowed, false);
+
+  const dims = computeProfileThreeDimensions(state, 'lang-rust');
+  const resAxis = dims.axes.find((a) => a.axisId === 'AX-RES')!;
+  assert.equal(resAxis.verifiedEvidenceCount, 1);
+  assert.equal(resAxis.verifiedClaimCount, 0);
+  assert.equal(resAxis.supportLevel, 'CLAIM_NOT_VERIFIABLE');
+  assert.equal(dims.determinateWithVerifiedEvidenceCount, 0);
+  assert.equal(dims.blockedByClaimDeterminateCount, 1);
+  assert.equal(dims.demoOrDraftDeterminateCount, 0);
+
+  const rep = runL6Validation(state, 'lang-rust');
+  assert.equal(rep.EVIDENCE.status, 'INCOMPLETE');
+  assert.ok(
+    rep.EVIDENCE.findings.some(
+      (f) => f.code === 'EV-AXIS-CLAIM-NOT-VERIFIABLE' && f.entityRef === 'lang-rust/AX-RES'
+    )
+  );
+  assert.ok(
+    !rep.EVIDENCE.findings.some(
+      (f) => f.code === 'EV-AXIS-DEMO-OR-DRAFT-ONLY' && f.entityRef === 'lang-rust/AX-RES'
+    )
+  );
+});
+
+test('P1-core-review-fix: DisputeSet RESOLVED_WITH_PROOF emits unattested resolution caveat and L6 WARNING', () => {
+  const state = cloneSeed();
+  state.sources.find((s) => s.id === 'SRC-CPY-DOCS')!.dataTag = 'VERIFIED';
+  state.evidence.find((e) => e.id === 'EV-PY-01')!.dataTag = 'VERIFIED';
+
+  const res = canResolveDisputeSet(state, 'DSP-PY-01');
+  assert.equal(res.allowed, true);
+  assert.ok(res.caveats && res.caveats.length >= 2);
+  assert.ok(res.caveats.some((c) => c.includes('resolutionKind')));
+
+  state.disputeSets.find((d) => d.id === 'DSP-PY-01')!.stage = 'RESOLVED_WITH_PROOF';
+  const rep = runL6Validation(state, 'lang-python');
+  assert.equal(rep.SEMANTIC.errors, 0);
+  assert.ok(
+    rep.SEMANTIC.findings.some(
+      (f) => f.code === 'SEM-DISPUTE-RESOLUTION-UNATTESTED' && f.severity === 'WARNING'
+    )
+  );
+});
+
+test('P1-core-review-fix: whitespace-only scopeCoverage is rejected and valid guard includes anchorScope caveat', () => {
+  const state = cloneSeed();
+  const src = state.sources.find((s) => s.id === 'SRC-RUST-REF')!;
+  const ev = state.evidence.find((e) => e.id === 'EV-RUST-01')!;
+  src.dataTag = 'VERIFIED';
+  ev.dataTag = 'VERIFIED';
+  ev.scopeCoverage = ['   ', ''];
+
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, false);
+
+  ev.scopeCoverage = ['safe-rust::edition-2021'];
+  const okRes = canVerifyClaim(state, 'CLM-RUST-01');
+  assert.equal(okRes.allowed, true);
+  assert.ok(okRes.caveats && okRes.caveats.some((c) => c.includes('anchorScope')));
+});
+
+
 
