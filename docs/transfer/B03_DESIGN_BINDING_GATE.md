@@ -89,8 +89,15 @@ To prevent fake coverage (e.g., `i % N` labels detached from generated data), St
 | `overlapping_scope_dispute` | At least one `DisputeSetRecord` has `>= 2` valid `claimIds` (or `>= 1` `Claim` with `>= 1` `ClaimVariant`) whose `anchorScope` values overlap/share scope while holding differing `determinacy` or `statement` |
 | `disjoint_source_present` | At least one `SourceRecord` exists whose `id` is NOT referenced by any `EvidenceRecord.sourceId`, `ClaimRecord.sourceIds`, or `MechanismRecord.linkedSourceIds` |
 
-- **`diversityOk` threshold (proposed for Step 2 approval):**
-  - `diversityOk = true` **if and only if** EVERY one of the 6 content-based buckets above is hit by **at least 10% of runs OR at least 5 distinct generated states** (whichever is smaller, with minimum `>= 3` states per bucket in a fast run and `>= 10` in a deep run).
+- **`diversityOk` threshold (revised for Step 1 review; awaiting Verification Agent audit & Human Owner GO):**
+
+  | Profile | Total Runs | Minimum Unique States per Required Bucket |
+  |---|---|---|
+  | **Fast** | `200` | `3` |
+  | **Deep** | `500` | `10` |
+
+  - Report the **percentage of runs** hitting each bucket as a **separate informational metric**; do **not** mix run percentage into the minimum unique-state threshold.
+  - `diversityOk = true` **if and only if** EVERY one of the 6 required content-based buckets satisfies the profile's minimum unique-state count above.
   - Additional epistemic sub-counters (informational): `has_verified_claim_candidate`, `has_whitespace_scope_coverage`, `has_runtime_obs_normative`, `has_unknown_without_ev`, `has_hypothesis_without_ev`, `has_active_dispute_with_verified_ev`.
   - **Zero invariant failures without `diversityOk === true` is NOT a quality certificate.**
 
@@ -133,7 +140,7 @@ To prevent fake coverage (e.g., `i % N` labels detached from generated data), St
    - Pure, read-only over `state` (no mutation).
    - `canVerifyClaim` requires `determinacy === 'DETERMINATE'`, NOT (`contextLevel === 'NORMATIVE' && origin === 'RUNTIME_OBSERVATION'`), no active `DisputeSet` (`stage !== 'RESOLVED_WITH_PROOF'`), and `>= 1` linked `Evidence` with matching `claimId`, `dataTag === 'VERIFIED'`, `Source.dataTag === 'VERIFIED'`, and `>= 1` trimmed non-empty `scopeCoverage` string.
    - `canVerifyAxisEntry` additionally requires effective axis state `=== 'DETERMINATE'` and `>= 1` same-language `Claim` (via `computeAxisComparisonStats`) passing `canVerifyClaim()`.
-   - `computeProfileThreeDimensions` sets `supportLevel = 'VERIFIED'` iff `verifiedClaimCount > 0`.
+   - `computeProfileThreeDimensions` sets `supportLevel = 'VERIFIED'` **only** inside the `if (st === 'DETERMINATE')` branch (`src/core/engine.ts:1524–1534`) **and** when `verifiedClaimCount > 0` (otherwise `supportLevel` remains `'NOT_DETERMINATE'` for non-`DETERMINATE` axes, or `'CLAIM_NOT_VERIFIABLE'` / `'DEMO_OR_DRAFT'` / `'UNSUPPORTED'`).
 5. **What it can detect:**
    - Forced `dataTag: 'VERIFIED'` on `Claim` or `AxisCoordinateEntry` backed only by `DEMO`/`DRAFT` Evidence or Source, missing Evidence, whitespace-only `scopeCoverage`, mismatched `ev.claimId`, active `DisputeSet`, non-`DETERMINATE` state, or `RUNTIME_OBSERVATION` on `NORMATIVE`.
    - Profile Verification over-reporting when raw `VERIFIED` Evidence exists on a blocked Claim (`CLAIM_NOT_VERIFIABLE` / `EV-AXIS-CLAIM-NOT-VERIFIABLE`).
