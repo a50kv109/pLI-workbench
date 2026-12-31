@@ -1,7 +1,8 @@
 # B03_INVARIANT_VERIFICATION_MATRIX.md
 
 - **Status:** `BOUND_FOR_STEP1_REVIEW` (all target symbols verified directly against frozen `src/core/engine.ts` and `src/core/types.ts`; awaiting Human Owner GO before Step 2 coding)
-- **Package ID:** `PLI-B05-B03-TRANSFER-V2.2` (`Step 1`)
+- **Package ID:** `PLI-B05-B03-TRANSFER-V2.2` (`Step 1` + Correction Phase 1: `F-01 / F-02`)
+- **Fingerprint & Reproducibility Spec:** `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md` (`F-01` `stateFingerprint`, `F-02` counterexample schema & `reproCommand` contract; Phase 2 items **W-05**, **W-07..W-10** remain **OPEN**)
 - **Note:** Mutation-based Detection Proof (`M4`) is **DEFERRED** and allowed **ONLY** in a separate repository copy or temporary branch outside Freeze. Zero edits to `src/core/engine.ts` are permitted in Step 1 or Step 2.
 
 | ID | Invariant | Target Symbol & File (Verified) | Expected on Valid State | Expected on Adversarial State | Detection Proof (Isolated Copy/Branch M4 Only) |

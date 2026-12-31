@@ -89,33 +89,39 @@ To prevent fake coverage (e.g., `i % N` labels detached from generated data), St
 | `overlapping_scope_dispute` | At least one `DisputeSetRecord` has `>= 2` valid `claimIds` (or `>= 1` `Claim` with `>= 1` `ClaimVariant`) whose `anchorScope` values overlap/share scope while holding differing `determinacy` or `statement` |
 | `disjoint_source_present` | At least one `SourceRecord` exists whose `id` is NOT referenced by any `EvidenceRecord.sourceId`, `ClaimRecord.sourceIds`, or `MechanismRecord.linkedSourceIds` |
 
-- **`diversityOk` threshold (revised for Step 1 review; awaiting Verification Agent audit & Human Owner GO):**
+- **`diversityOk` threshold (bound to F-01 `stateFingerprint`; see `docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md` §1.8):**
 
-  | Profile | Total Runs | Minimum Unique States per Required Bucket |
-  |---|---|---|
-  | **Fast** | `200` | `3` |
-  | **Deep** | `500` | `10` |
+  | Profile | Total Runs | Minimum Unique `stateFingerprint` per Required Bucket |
+  |---|---:|---:|
+  | **`fast`** | `200` | `3` |
+  | **`deep`** | `500` | `10` |
 
+  - Uniqueness is measured strictly by the canonical structural **`stateFingerprint`** (`fp:v1:sha256:<64-hex>`), **NOT** by raw object identity, random IDs, `seed`, or timestamps. Repeating the same structural state with new IDs/`seed`/timestamps counts **once** inside each bucket's `Set`.
   - Report the **percentage of runs** hitting each bucket as a **separate informational metric**; do **not** mix run percentage into the minimum unique-state threshold.
-  - `diversityOk = true` **if and only if** EVERY one of the 6 required content-based buckets satisfies the profile's minimum unique-state count above.
+  - If any state cannot be classified deterministically into buckets, record it as `UNCLASSIFIABLE`, **never** count it as valid coverage, and force `diversityOk = false`.
+  - `diversityOk = true` **if and only if** `unclassifiableStateCount === 0` AND EVERY one of the 6 required content-based buckets satisfies the profile's minimum unique `stateFingerprint` count above.
   - Additional epistemic sub-counters (informational): `has_verified_claim_candidate`, `has_whitespace_scope_coverage`, `has_runtime_obs_normative`, `has_unknown_without_ev`, `has_hypothesis_without_ev`, `has_active_dispute_with_verified_ev`.
   - **Zero invariant failures without `diversityOk === true` is NOT a quality certificate.**
+  - *Note:* Refinement of the 6 bucket predicates above (**W-07**, **W-08**, **W-09**) remains **OPEN for Phase 2**.
 
 ---
 
 ## 5. Shrinking, Deduplication, Repro Command & Artifact Cap
 
-- **Shrinking stance (`v0.1`):** **Deferred in `v0.1` (explicit).** Step 2 counterexample artifacts MUST include `"shrunkCase": null` and `"shrinkingNote": "Deferred in B-03 v0.1; minimal counterexample reduction planned for later iteration."` — never silently pretend a case is shrunk.
-- **Canonical deduplication key:**
+Full specification: **`docs/transfer/B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md` §2** *(design spec only — NOT yet implemented).*
+
+- **Shrinking stance (`v0.1`):** **Deferred in `v0.1` (explicit).** Step 2 counterexample artifacts MUST include `"shrunkCase": null` and `"shrinkingNote": "Shrinking deferred in B-03 v0.1; no counterexample reduction was performed."` — never silently pretend a case is shrunk.
+- **Canonical signature & deduplication key (bound to F-01 `stateFingerprint`):**
   ```text
-  <invariantId>:<generatorVersion>:<canonicalSignature>
+  canonicalSignature = "sig:v1:sha256:" + sha256(canonicalJson({ invariantId, violationCodes, coverageBuckets, stateFingerprint }))
+  dedupKey = <invariantId>:<generatorVersion>:<canonicalSignature>
   ```
-  where `<canonicalSignature>` is derived from the sorted list of violating `L6` finding codes / guard reason categories + structural bucket signature (independent of random seed or timestamp).
+  *(Independent of `seed`, `iteration`, `profile`, random IDs, and timestamps. Optional `defectClassKey` may summarize `<invariantId>:<sortedViolationCodes>` for grouping.)*
 - **Artifact schema (persisted ONLY on real invariant violations; never fabricate):**
-  - `dedupKey`, `invariantId`, `seed`, `generatorVersion`, `coverageBuckets`, `shrunkCase` (`null` in `v0.1`), `shrinkingNote`, `reproCommand`, `oracleSummary`, `engineSummary`.
-- **Repro command format:**
+  - `schemaVersion` (`"b03-counterexample/v0.1"`), `invariantId`, `generatorVersion`, `seed`, `iteration` (0-based run index), `profile` (`"fast" | "deep"`), `stateFingerprint` (`fp:v1:sha256:<64-hex>`), `canonicalSignature` (`sig:v1:sha256:<64-hex>`), `dedupKey`, optional `defectClassKey`, `coverageBuckets`, `shrunkCase` (`null` in `v0.1`), `shrinkingNote`, `reproCommand`, `oracleSummary`, `engineSummary`.
+- **Repro command format (future Step 2 harness contract — NOT yet implemented):**
   ```bash
-  B03_SEED=<seed> npx tsx --test src/core/engine.properties.test.ts
+  B03_SEED=<seed> B03_PROFILE=<fast|deep> B03_ITERATION=<iteration> B03_INVARIANT=<invariantId> npx tsx --test src/core/engine.properties.test.ts
   ```
 - **Artifact cap:** Max **`20`** deduplicated counterexample JSON files under `tests/properties/counterexamples/` (max **`64 KB`** per file). Additional violations beyond the cap are counted in the summary without overflowing the repo.
 
