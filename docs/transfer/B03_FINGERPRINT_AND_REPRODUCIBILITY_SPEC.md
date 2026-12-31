@@ -1,11 +1,11 @@
 # B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md
 
-- **Status:** `DESIGN_SPEC_FOR_REVIEW` (`PLI-B05-B03 — CORRECTION PHASE 1: F-01 / F-02`)
+- **Status:** `PHASE_2_READY_FOR_REAUDIT` (`PLI-B05-B03 — Phase 1 F-01/F-02 + Phase 2 W-11/W-12`)
 - **Baseline:** `PLI Foundation 0.6.2-draft` + `P1-core Freeze` (read-only; zero source edits)
-- **Scope:** Resolves **F-01** (`stateFingerprint` & `diversityOk` uniqueness) and **F-02** (counterexample artifact schema, `iteration`/`profile`, `canonicalSignature`, `reproCommand` contract)
+- **Scope:** Resolves **F-01** (`stateFingerprint` & `diversityOk` uniqueness), **F-02** (counterexample artifact schema, `iteration`/`profile`), **W-11** (`canonicalSignature` binding & ID/timestamp invariance), and **W-12** (`reproCommand` & `deriveIterationSeed` contract)
+- **Related Phase 2 Specs:** `docs/transfer/B03_DESIGN_BINDING_GATE.md` (`W-05`, `W-07..W-09`), `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md` (`W-10` independent oracles & `outcomeClass` taxonomy)
 - **Explicitly Out of Scope (Deferred):**
   - Implementation (`src/core/property-generators.ts`, `src/core/engine.properties.test.ts`, `tests/properties/**`) — **LOCKED** (`M2 Coding` not started)
-  - Phase 2 findings (**W-05**, **W-07**, **W-08**, **W-09**, **W-10**, **W-01..W-04**, **W-06**) — remain **OPEN** until Phase 2
   - Shrinking (`v0.1` deferred), `M3`, `M4`, `P1-strict`, `FutureModelGenerator`
 
 ---
@@ -160,6 +160,7 @@ Never fabricate, synthesize, or pre-seed counterexample files. On an actual viol
 |---|---|---|---|
 | `schemaVersion` | `"b03-counterexample/v0.1"` | Yes | Artifact JSON schema version |
 | `invariantId` | `"P-01" \| "P-02" \| "P-03" \| "P-05" \| "P-06"` | Yes | Violated invariant identifier |
+| `outcomeClass` | `"IMPLEMENTATION_BUG" \| "MODEL_LIMITATION" \| "SPEC_AMBIGUITY" \| "INSUFFICIENT_DATA"` | Yes | Primary discrepancy classification per `B03_INVARIANT_VERIFICATION_MATRIX.md` §3 (`W-10`) |
 | `generatorVersion` | `string` (semver, e.g. `"0.1.0"`) | Yes | Exact version of `CurrentModelGenerator`; bump whenever generation logic/PRNG order changes |
 | `seed` | `number` (uint32 integer) | Yes | Root deterministic PRNG seed used for the sweep |
 | `iteration` | `number` (integer, `0 <= iteration < totalRuns`) | Yes | **Exact 0-based run index** within `(seed, profile)` at which the violation occurred |
@@ -175,26 +176,33 @@ Never fabricate, synthesize, or pre-seed counterexample files. On an actual viol
 | `oracleSummary` | `string` | Yes | Concise factual summary of what the independent oracle expected |
 | `engineSummary` | `string` | Yes | Concise factual summary of what the read-only `engine.ts` function actually returned |
 
-### 2.2 Canonical Signature & Deduplication Rule
+### 2.2 W-11 — Canonical Signature & Deduplication Rule (Bound to F-01)
 
-To bind deduplication directly to **F-01** with zero dependence on `seed`, `iteration`, random IDs, or timestamps:
+To bind deduplication directly to **F-01** (`stateFingerprint`) with zero dependence on `seed`, `iteration`, `profile`, random entity IDs, or timestamps:
 
-```text
-canonicalSignature = "sig:v1:sha256:" + sha256(canonicalJson({
-  invariantId,
-  violationCodes: sortUniqueAscii(violationCodes),
-  coverageBuckets: sortUniqueAscii(coverageBuckets),
-  stateFingerprint
-}))
-```
-
-```text
-dedupKey = `${invariantId}:${generatorVersion}:${canonicalSignature}`
-```
-
-- **Excluded from `canonicalSignature`:** `seed`, `iteration`, `profile`, timestamps, random entity IDs, free-text error prose containing random IDs.
-- **Same structural bug across two different seeds/iterations → same `dedupKey`** → stored only once!
-- **Artifact cap:** maximum **`20`** deduplicated JSON files under `tests/properties/counterexamples/`, maximum **`64 KB`** per file. Overflow violations are still counted and summarized in test output without writing extra files.
+1. **Exact Input Object & Fixed Key Serialization Order:**
+   ```json
+   {
+     "coverageBuckets": ["<sorted unique ASCII bucket IDs>"],
+     "invariantId": "<P-01|P-02|P-03|P-05|P-06>",
+     "outcomeClass": "<IMPLEMENTATION_BUG|MODEL_LIMITATION|SPEC_AMBIGUITY|INSUFFICIENT_DATA>",
+     "stateFingerprint": "fp:v1:sha256:<64-hex>",
+     "violationCodes": ["<sorted unique normalized symbolic codes>"]
+   }
+   ```
+   - All keys MUST be serialized recursively in **deterministic ASCII code-unit order** (`coverageBuckets`, `invariantId`, `outcomeClass`, `stateFingerprint`, `violationCodes`), compact UTF-8 JSON without BOM.
+2. **Normalization Rules for `violationCodes` (No ID/Timestamp Leakage!):**
+   - Each element MUST be a **symbolic machine code** (e.g., `'EV-UNSUPPORTED-VERIFIED-CLAIM'`, `'P05_NON_DETERMINATE_PARTICIPANT'`, `'P02_FOREIGN_CLAIM_LEAK'`), normalized via `Unicode NFC -> trim -> toUpperCase -> sortUniqueAscii`.
+   - Raw entity IDs (`claim-92`, `d-7`), random suffixes, `seed`, `iteration`, `observedAt`, `updatedAt`, `lastUpdated`, and free-text error sentences MUST **NEVER** be interpolated into `violationCodes` or `coverageBuckets` (they remain strictly in human-readable `oracleSummary`/`engineSummary`, outside `canonicalSignature`).
+3. **Hashing & Deduplication Key:**
+   ```text
+   canonicalSignature = "sig:v1:sha256:" + sha256(canonicalJson(canonicalInputObject))
+   dedupKey           = `${invariantId}:${generatorVersion}:${canonicalSignature}`
+   ```
+4. **Isomorphic-State Invariance Guarantee:**
+   - Given two runs `(seedA, iterA)` and `(seedB, iterB)` that construct structurally isomorphic `PliWorkspaceState` objects differing **only** in `seed`, `iteration`, `lastUpdated`/`updatedAt`/`observedAt`, and consistently renamed technical entity IDs, failing with the same `outcomeClass` and symbolic `violationCodes`:
+     - Both yield identical `stateFingerprint` (Section 1.6), identical `coverageBuckets` (`W-07..W-09`), and identical normalized `violationCodes`.
+     - Therefore both produce the **exact same `canonicalSignature`** and **`dedupKey`** — stored **once** under `tests/properties/counterexamples/` (max **`20`** files, max **`64 KB`** per file).
 
 ### 2.3 Illustrative Example Artifact *(NOT a real violation!)*
 
@@ -204,6 +212,7 @@ dedupKey = `${invariantId}:${generatorVersion}:${canonicalSignature}`
 {
   "schemaVersion": "b03-counterexample/v0.1",
   "invariantId": "P-05",
+  "outcomeClass": "SPEC_AMBIGUITY",
   "generatorVersion": "0.1.0",
   "seed": 20261231,
   "iteration": 347,
@@ -225,25 +234,34 @@ dedupKey = `${invariantId}:${generatorVersion}:${canonicalSignature}`
 }
 ```
 
-### 2.4 `reproCommand` & Future Harness Contract *(Design Spec — NOT Yet Implemented)*
+### 2.4 W-12 — `reproCommand` & Future Harness Contract *(Design Spec — NOT Yet Implemented)*
 
-> **Important:** The environment variables below are **NOT an existing implemented API**. They define the mandatory contract that future Step 2 (`src/core/engine.properties.test.ts`) MUST implement once Human Owner grants GO.
+> **Important:** The environment variables and helper signature below are **NOT an existing implemented API** and have **NOT been executed**. They define the mandatory design contract that future Step 2 (`src/core/property-generators.ts` and `src/core/engine.properties.test.ts`) MUST implement once Human Owner grants GO.
 
 ```bash
 B03_SEED=<seed> B03_PROFILE=<fast|deep> B03_ITERATION=<iteration> B03_INVARIANT=<invariantId> npx tsx --test src/core/engine.properties.test.ts
 ```
 
-Required harness behavior in future Step 2:
+Deterministic per-iteration seed derivation contract (`deriveIterationSeed`):
+
+```text
+deriveIterationSeed(generatorVersion: string, profile: 'fast' | 'deep', seed: number, iteration: number): number
+  = uint32_be(sha256(`b03-iter:v1:${generatorVersion}:${profile}:${seed}:${iteration}`)[0..4])
+```
+
+- Because iteration `k`'s PRNG state depends ONLY on `(generatorVersion, profile, seed, k)` and never on mutations/skips from iterations `0..k-1`, setting `B03_ITERATION=k` runs in `O(1)` and generates the **exact same `PliWorkspaceState`** (and `stateFingerprint`) as iteration `k` of a full sweep.
+- Required environment variable validation rules in future Step 2:
 
 | Env Var | Accepted Values | Required Behavior |
 |---|---|---|
 | `B03_SEED` | Unsigned 32-bit integer (`0..4294967295`) | Root deterministic seed; if omitted in default sweep, use a logged default seed and print it. Throw explicitly on non-integer/out-of-range values. |
 | `B03_PROFILE` | `'fast'` (`200` runs) \| `'deep'` (`500` runs) | Selects run count and `diversityOk` threshold (`3` vs `10`). Default `'fast'` when omitted; **always emitted explicitly** in `reproCommand`. Throw on unknown values. |
-| `B03_ITERATION` | Optional integer `0 <= n < totalRuns` | When set, MUST reproduce the **exact same `PliWorkspaceState`** as index `n` of the full `(seed, profile)` sweep — via deterministic per-iteration sub-seed derivation `deriveIterationSeed(seed, profile, iteration)` (preferred over stateful PRNG skipping because `O(1)` lookup avoids order coupling). Throw explicitly if out of range. |
-| `B03_INVARIANT` | Optional `'P-01' \| 'P-02' \| 'P-03' \| 'P-05' \| 'P-06'` | Filters invariant assertion execution to the named invariant while still generating the exact state for `(seed, profile, iteration)`. Throw on unknown values. |
+| `B03_ITERATION` | Optional integer `0 <= n < totalRuns` | Uses `deriveIterationSeed(generatorVersion, profile, seed, iteration)` to execute ONLY iteration `n`. When set in single-case repro mode, `diversityOk` sweep thresholds are marked `SINGLE_ITERATION_REPRO` rather than failing on count `1 < 3/10`. Throw explicitly if out of range. |
+| `B03_INVARIANT` | Optional `'P-01' \| 'P-02' \| 'P-03' \| 'P-05' \| 'P-06'` | Filters invariant oracle assertions to the named invariant while still generating the exact state for `(seed, profile, iteration)`. Throw on unknown values. |
 
 ### 2.5 Reproducibility Caveats
 
-- Using `deriveIterationSeed(seed, profile, iteration)` guarantees that running with `B03_ITERATION=347` generates the exact same state as index `347` in a full `deep` sweep, even if earlier iterations are skipped.
-- Reproducibility holds **only for the same `generatorVersion`**; bumping generator logic invalidates prior `(seed, iteration)` mappings (which is why `generatorVersion` is mandatory in both the artifact and `dedupKey`).
-- `reproCommand` **has NOT been executed or tested** in Phase 1 because `src/core/engine.properties.test.ts` does not exist yet (locked until Human Owner GO).
+- Reproducibility holds **only for the exact same `generatorVersion`**: any change to `CurrentModelGenerator` PRNG consumption order or distribution MUST bump `generatorVersion` (semver) so stale `(seed, iteration)` repro commands are immediately identifiable.
+- Setting `B03_ITERATION` isolates a single failing case for debugging (`SINGLE_ITERATION_REPRO`); full `diversityOk` (`fast` ≥ 3, `deep` ≥ 10 per bucket) applies only to full-profile sweeps.
+- **`reproCommand` and `deriveIterationSeed` have NOT been implemented or executed yet** because `src/core/property-generators.ts` and `src/core/engine.properties.test.ts` remain locked until Human Owner GO.
+
