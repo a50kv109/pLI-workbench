@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  canResolveDisputeSet,
+  canVerifyAxisEntry,
+  canVerifyClaim,
   classifySourceScopePrefix,
   computeAxisComparisonStats,
+  computeProfileThreeDimensions,
   detectDuplicateClaimKeys,
   detectLigCycles,
   evaluateAllOf,
@@ -449,4 +453,150 @@ test('P0-6 regression: computeAxisComparisonStats excludes cross-language claims
   assert.equal(stats.totalLanguageClaims, 1);
   assert.equal(stats.totalLanguageEvidence, 1);
 });
+
+test('P1-core: INITIAL_SEED_STATE keeps zero errors and flags DEMO-only DETERMINATE axes as INFO', () => {
+  const report = runL6Validation(cloneSeed());
+  assert.equal(report.STRUCTURAL.errors, 0);
+  assert.equal(report.SEMANTIC.errors, 0);
+  assert.equal(report.EVIDENCE.errors, 0);
+  assert.equal(report.CONFORMANCE.errors, 0);
+
+  const infoCodes = report.EVIDENCE.findings
+    .filter((f) => f.code === 'EV-AXIS-DEMO-OR-DRAFT-ONLY')
+    .map((f) => f.entityRef)
+    .sort();
+  assert.deepEqual(infoCodes, ['lang-cpp/AX-RES', 'lang-rust/AX-RES']);
+});
+
+test('P1-core: canVerifyClaim and L6 reject VERIFIED without usable VERIFIED Evidence/Source/scope', () => {
+  const state = cloneSeed();
+  // 1. DEMO evidence & source on CLM-RUST-01 must NOT allow VERIFIED
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, false);
+
+  // 2. Claim with no evidence (HYPOTHESIS)
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-02').allowed, false);
+
+  // 3. Forcing dataTag = VERIFIED via JSON import must trigger L6 ERROR
+  const rustClaim = state.claims.find((c) => c.id === 'CLM-RUST-01')!;
+  rustClaim.dataTag = 'VERIFIED';
+  const reportBad = runL6Validation(state);
+  assert.ok(reportBad.EVIDENCE.findings.some((f) => f.code === 'EV-UNSUPPORTED-VERIFIED-CLAIM'));
+  assert.ok(reportBad.EVIDENCE.errors >= 1);
+
+  // 4. Empty scopeCoverage on VERIFIED evidence must STILL be blocked
+  const src = state.sources.find((s) => s.id === 'SRC-RUST-REF')!;
+  const ev = state.evidence.find((e) => e.id === 'EV-RUST-01')!;
+  src.dataTag = 'VERIFIED';
+  ev.dataTag = 'VERIFIED';
+  ev.scopeCoverage = [];
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, false);
+
+  // 5. Restoring non-empty scopeCoverage allows VERIFIED
+  ev.scopeCoverage = ['safe-rust::edition-2021'];
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, true);
+  assert.equal(runL6Validation(state).EVIDENCE.errors, 0);
+
+  // 6. Active DisputeSet blocks VERIFIED even if Evidence and Source are VERIFIED
+  state.disputeSets.push({
+    id: 'DSP-RUST-TEST',
+    title: 'Active dispute blocks VERIFIED',
+    languageId: 'lang-rust',
+    claimIds: ['CLM-RUST-01'],
+    stage: 'SCOPE_ANALYSIS',
+    summary: 'test',
+    blockingReason: 'test',
+    dataTag: 'DRAFT',
+  });
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, false);
+});
+
+test('P1-core: canVerifyClaim rejects RUNTIME_OBSERVATION promoted to NORMATIVE even with VERIFIED Evidence', () => {
+  const state = cloneSeed();
+  const src = state.sources.find((s) => s.id === 'SRC-RUST-REF')!;
+  const ev = state.evidence.find((e) => e.id === 'EV-RUST-01')!;
+  const clm = state.claims.find((c) => c.id === 'CLM-RUST-01')!;
+  src.dataTag = 'VERIFIED';
+  ev.dataTag = 'VERIFIED';
+  clm.origin = 'RUNTIME_OBSERVATION';
+  clm.contextLevel = 'NORMATIVE';
+  assert.equal(canVerifyClaim(state, 'CLM-RUST-01').allowed, false);
+});
+
+test('P1-core: canVerifyAxisEntry enforces cross-language isolation and blocks empty/DEMO VERIFIED axes', () => {
+  const state = cloneSeed();
+  // Make Rust claim/evidence/source fully VERIFIED
+  state.sources.find((s) => s.id === 'SRC-RUST-REF')!.dataTag = 'VERIFIED';
+  state.evidence.find((e) => e.id === 'EV-RUST-01')!.dataTag = 'VERIFIED';
+
+  // Rust AX-RES should now be verifiable as DETERMINATE
+  assert.equal(canVerifyAxisEntry(state, 'lang-rust', 'AX-RES', 'DETERMINATE').allowed, true);
+  // Rust AX-RES must NOT be verifiable if state is UNKNOWN
+  assert.equal(canVerifyAxisEntry(state, 'lang-rust', 'AX-RES', 'UNKNOWN').allowed, false);
+
+  // Accidentally link Rust's VERIFIED claim to Java's mechanism on AX-TYPE
+  state.mechanisms.push({
+    id: 'MECH-JAVA-STRAY',
+    languageId: 'lang-java',
+    languageVersion: '21',
+    name: 'Stray link',
+    category: 'Test',
+    description: 'Cross-lang check',
+    axisIds: ['AX-TYPE'],
+    contextKind: 'NORMATIVE',
+    linkedClaimIds: ['CLM-RUST-01'],
+    linkedSourceIds: ['SRC-RUST-REF'],
+    dataTag: 'DRAFT',
+  });
+  assert.equal(canVerifyAxisEntry(state, 'lang-java', 'AX-TYPE', 'DETERMINATE').allowed, false);
+
+  // Forcing VERIFIED on Java AX-TYPE triggers L6 ERROR
+  state.languages.find((l) => l.id === 'lang-java')!.axes['AX-TYPE'].state = 'DETERMINATE';
+  state.languages.find((l) => l.id === 'lang-java')!.axes['AX-TYPE'].dataTag = 'VERIFIED';
+  const rep = runL6Validation(state, 'lang-java');
+  assert.ok(rep.EVIDENCE.findings.some((f) => f.code === 'EV-UNSUPPORTED-VERIFIED-AXIS'));
+});
+
+test('P1-core: canResolveDisputeSet blocks closing DSP-PY-01 on DEMO Evidence and allows only with VERIFIED proof', () => {
+  const state = cloneSeed();
+  // Seed DSP-PY-01 has CLM-PY-01 with DEMO EV-PY-01 and ADR-009 -> must be BLOCKED!
+  const blocked = canResolveDisputeSet(state, 'DSP-PY-01');
+  assert.equal(blocked.allowed, false);
+
+  const dsp = state.disputeSets.find((d) => d.id === 'DSP-PY-01')!;
+  dsp.stage = 'RESOLVED_WITH_PROOF';
+  const repBlocked = runL6Validation(state, 'lang-python');
+  assert.ok(repBlocked.SEMANTIC.findings.some((f) => f.code === 'SEM-DISPUTE-RESOLVED-WITHOUT-PROOF'));
+  assert.equal(repBlocked.SEMANTIC.errors, 1);
+
+  // Upgrade Evidence & Source to VERIFIED with non-empty scopeCoverage -> now allowed, claim determinacy untouched
+  state.sources.find((s) => s.id === 'SRC-CPY-DOCS')!.dataTag = 'VERIFIED';
+  state.evidence.find((e) => e.id === 'EV-PY-01')!.dataTag = 'VERIFIED';
+  const allowed = canResolveDisputeSet(state, 'DSP-PY-01');
+  assert.equal(allowed.allowed, true);
+  assert.equal(state.claims.find((c) => c.id === 'CLM-PY-01')!.determinacy, 'DISPUTED');
+});
+
+test('P1-core: DETERMINATE axis without Claim/Evidence triggers WARNING (INCOMPLETE) and separates 3 dimensions', () => {
+  const state = cloneSeed();
+  const java = state.languages.find((l) => l.id === 'lang-java')!;
+  java.axes['AX-TYPE'].state = 'DETERMINATE';
+  java.axes['AX-CONC'].state = 'HYPOTHESIS';
+
+  const dims = computeProfileThreeDimensions(state, 'lang-java');
+  assert.equal(dims.determinedCount, 1);
+  assert.equal(dims.hypothesisOrAmbiguousCount, 1);
+  assert.equal(dims.determinateWithoutClaimsCount, 1);
+  assert.equal(dims.determinateWithoutEvidenceCount, 1);
+  assert.equal(dims.determinateWithVerifiedEvidenceCount, 0);
+  assert.equal(dims.axes.find((a) => a.axisId === 'AX-TYPE')?.supportLevel, 'UNSUPPORTED');
+
+  const rep = runL6Validation(state, 'lang-java');
+  assert.equal(rep.EVIDENCE.status, 'INCOMPLETE');
+  assert.ok(
+    rep.EVIDENCE.findings.some(
+      (f) => f.code === 'EV-AXIS-UNSUPPORTED-DETERMINACY' && f.entityRef === 'lang-java/AX-TYPE'
+    )
+  );
+});
+
 

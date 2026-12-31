@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { getClaimIdentityKey } from '../../core/engine';
+import type { GuardResult } from '../../core/engine';
 import type {
   ClaimOrigin,
   ClaimRecord,
@@ -24,7 +25,7 @@ interface ClaimsModuleProps {
   onCreateDisputeSet: (dispute: DisputeSetRecord) => void;
   onAddSource: (src: SourceRecord) => void;
   onAddEvidence: (ev: EvidenceRecord) => void;
-  onUpdateDisputeStage: (disputeId: string, stage: DisputeStage) => void;
+  onUpdateDisputeStage: (disputeId: string, stage: DisputeStage) => GuardResult;
 }
 
 const DISPUTE_STAGES: DisputeStage[] = [
@@ -91,6 +92,7 @@ export function ClaimsModule({
   const [dClaimId, setDClaimId] = useState(state.claims[0]?.id ?? '');
   const [dSummary, setDSummary] = useState('');
   const [dBlocking, setDBlocking] = useState('');
+  const [disputeGuardErrors, setDisputeGuardErrors] = useState<Record<string, string[]>>({});
 
   // Add Evidence form
   const [showAddEv, setShowAddEv] = useState(false);
@@ -613,7 +615,7 @@ export function ClaimsModule({
         <div className="space-y-4">
           <div className="flex flex-col gap-3 border border-slate-200 bg-white p-4 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
             <p>
-              Жизненный цикл Dispute Set состоит из 7 стадий. Ссылка на ADR (<span className="font-mono">ADR_REFERENCED</span>) НЕ подменяет доказательство разрешения (<span className="font-mono">RESOLVED_WITH_PROOF</span>). Закрытие без Evidence фиксируется как ошибка L6 Semantic.
+              Жизненный цикл Dispute Set состоит из 7 стадий. Ссылка на ADR (<span className="font-mono">ADR_REFERENCED</span>) и записи <span className="font-mono">DEMO/DRAFT</span> НЕ подменяют доказательство разрешения (<span className="font-mono">RESOLVED_WITH_PROOF</span>). Смена стадии группы не изменяет автоматически статус отдельных Claim и ClaimVariant.
             </p>
             <button
               type="button"
@@ -656,7 +658,16 @@ export function ClaimsModule({
                   <select
                     aria-label={`Стадия Dispute Set ${d.id}`}
                     value={d.stage}
-                    onChange={(e) => onUpdateDisputeStage(d.id, e.target.value as DisputeStage)}
+                    onChange={(e) => {
+                      const nextStage = e.target.value as DisputeStage;
+                      const res = onUpdateDisputeStage(d.id, nextStage);
+                      setDisputeGuardErrors((prev) => {
+                        const copy = { ...prev };
+                        if (!res.allowed) copy[d.id] = res.reasons;
+                        else delete copy[d.id];
+                        return copy;
+                      });
+                    }}
                     className="rounded border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900"
                   >
                     {DISPUTE_STAGES.map((st) => (
@@ -666,6 +677,14 @@ export function ClaimsModule({
                 </div>
                 <p className="text-xs leading-relaxed text-slate-700">{d.summary}</p>
                 <p className="text-xs text-amber-900"><strong>Блокирующее условие:</strong> {d.blockingReason}</p>
+                {disputeGuardErrors[d.id] && disputeGuardErrors[d.id].length > 0 && (
+                  <div role="alert" className="space-y-1 border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                    <p className="font-semibold">Переход в RESOLVED_WITH_PROOF заблокирован (P1-core):</p>
+                    {disputeGuardErrors[d.id].map((reason, idx) => (
+                      <p key={idx}>• {reason}</p>
+                    ))}
+                  </div>
+                )}
                 {/* 7-stage progress line */}
                 <div className="grid grid-cols-2 gap-1.5 pt-2 sm:grid-cols-4 lg:grid-cols-7">
                   {DISPUTE_STAGES.map((st, i) => (

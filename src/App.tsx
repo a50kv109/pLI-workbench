@@ -19,7 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import { INITIAL_SEED_STATE } from './core/seed';
-import { validateImportBundle } from './core/engine';
+import {
+  canResolveDisputeSet,
+  canVerifyAxisEntry,
+  validateImportBundle,
+} from './core/engine';
+import type { GuardResult } from './core/engine';
 import type {
   AdrRecord,
   AxisCoordinateEntry,
@@ -218,7 +223,13 @@ export default function App() {
     languageId: string,
     axisId: AxisId,
     entry: AxisCoordinateEntry
-  ) {
+  ): GuardResult {
+    if (entry.dataTag === 'VERIFIED') {
+      const check = canVerifyAxisEntry(state, languageId, axisId, entry.state);
+      if (!check.allowed) {
+        return check;
+      }
+    }
     setState((prev) => ({
       ...prev,
       lastUpdated: new Date().toISOString().slice(0, 10),
@@ -232,6 +243,7 @@ export default function App() {
           : l
       ),
     }));
+    return { allowed: true, reasons: [] };
   }
 
   function handleAddImplementation(languageId: string, impl: ImplementationContext) {
@@ -344,7 +356,13 @@ export default function App() {
     }));
   }
 
-  function handleUpdateDisputeStage(disputeId: string, stage: DisputeStage) {
+  function handleUpdateDisputeStage(disputeId: string, stage: DisputeStage): GuardResult {
+    if (stage === 'RESOLVED_WITH_PROOF') {
+      const check = canResolveDisputeSet(state, disputeId);
+      if (!check.allowed) {
+        return check;
+      }
+    }
     setState((prev) => ({
       ...prev,
       lastUpdated: new Date().toISOString().slice(0, 10),
@@ -352,6 +370,7 @@ export default function App() {
         d.id === disputeId ? { ...d, stage } : d
       ),
     }));
+    return { allowed: true, reasons: [] };
   }
 
   function handleAddAdr(adr: AdrRecord) {

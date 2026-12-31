@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { Plus } from 'lucide-react';
-import { getLanguageCompleteness } from '../../core/engine';
+import {
+  computeProfileThreeDimensions,
+  getLanguageCompleteness,
+} from '../../core/engine';
+import type { GuardResult } from '../../core/engine';
 import type {
   AxisCoordinateEntry,
   AxisId,
@@ -17,7 +21,7 @@ interface ProfilesModuleProps {
   selectedLanguageId: string;
   onSelectLanguage: (id: string) => void;
   onCreateLanguage: (profile: { name: string; edition: string; dialect: string; paradigmSummary: string; l0ScopeNote: string }) => void;
-  onUpdateAxisEntry: (languageId: string, axisId: AxisId, entry: AxisCoordinateEntry) => void;
+  onUpdateAxisEntry: (languageId: string, axisId: AxisId, entry: AxisCoordinateEntry) => GuardResult;
   onAddImplementation: (languageId: string, impl: ImplementationContext) => void;
   onOpenLku: (languageId: string) => void;
 }
@@ -46,6 +50,7 @@ export function ProfilesModule({
   const [editNorm, setEditNorm] = useState('');
   const [editImpl, setEditImpl] = useState('');
   const [editTag, setEditTag] = useState<DataOriginTag>('DRAFT');
+  const [axisGuardError, setAxisGuardError] = useState<string[]>([]);
 
   // Add L5 implementation
   const [showAddImpl, setShowAddImpl] = useState(false);
@@ -88,12 +93,13 @@ export function ProfilesModule({
     setEditNorm(entry.normativeNote);
     setEditImpl(entry.implementationNote);
     setEditTag(entry.dataTag);
+    setAxisGuardError([]);
   }
 
   function saveEditAxis(e: React.FormEvent) {
     e.preventDefault();
     if (!activeLang || !editingAxisId) return;
-    onUpdateAxisEntry(activeLang.id, editingAxisId, {
+    const result = onUpdateAxisEntry(activeLang.id, editingAxisId, {
       axisId: editingAxisId,
       state: editState,
       summary: editSummary.trim() || 'Без описания.',
@@ -102,6 +108,11 @@ export function ProfilesModule({
       dataTag: editTag,
       updatedAt: new Date().toISOString().slice(0, 10),
     });
+    if (!result.allowed) {
+      setAxisGuardError(result.reasons);
+      return;
+    }
+    setAxisGuardError([]);
     setEditingAxisId(null);
   }
 
@@ -247,11 +258,13 @@ export function ProfilesModule({
         })}
       </div>
 
-      {activeLang && (
+      {activeLang && (() => {
+        const dims = computeProfileThreeDimensions(state, activeLang.id);
+        return (
         <div className="space-y-6">
           {/* Passport summary */}
           <div className="grid grid-cols-1 gap-6 border border-slate-200 bg-white p-6 lg:grid-cols-12">
-            <div className="space-y-2 lg:col-span-8">
+            <div className="space-y-2 lg:col-span-6">
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span className="font-mono">{activeLang.id}</span>
                 <span aria-hidden="true">·</span>
@@ -263,14 +276,42 @@ export function ProfilesModule({
               <p className="text-xs text-slate-600">Редакция: {activeLang.edition}</p>
               <p className="text-sm text-slate-700">{activeLang.l0ScopeNote}</p>
             </div>
-            <div className="flex flex-col justify-between gap-4 border-t border-slate-200 pt-4 lg:col-span-4 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
-              <div className="space-y-1 text-xs">
-                <p className="text-slate-500">Заполненность координат (не равно UNKNOWN/INSUFFICIENT_DATA)</p>
-                <p className="font-mono text-2xl font-semibold tabular-nums text-slate-900">
-                  {getLanguageCompleteness(activeLang, state.axes).filled} / {state.axes.length}
-                </p>
+            <div className="flex flex-col justify-between gap-4 border-t border-slate-200 pt-4 lg:col-span-6 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div className="space-y-1">
+                  <p className="font-medium text-slate-500">Determination</p>
+                  <p className="font-mono text-xl font-semibold tabular-nums text-slate-900">
+                    {dims.determinedCount}/{dims.totalAxes}
+                  </p>
+                  <p className="text-[11px] leading-snug text-slate-500 tabular-nums">
+                    опр. осей (гип./спорн.: {dims.hypothesisOrAmbiguousCount + dims.disputedCount})
+                  </p>
+                </div>
+                <div className="space-y-1 border-l border-slate-200 pl-3">
+                  <p className="font-medium text-slate-500">Coverage</p>
+                  <p className="font-mono text-xl font-semibold tabular-nums text-slate-900">
+                    {dims.axesWithClaimsCount}/{dims.totalAxes}
+                  </p>
+                  <p className={`text-[11px] leading-snug tabular-nums ${dims.determinateWithoutEvidenceCount > 0 ? 'font-medium text-amber-800' : 'text-slate-500'}`}>
+                    {dims.determinateWithoutEvidenceCount > 0
+                      ? `${dims.determinateWithoutEvidenceCount} DET без Evidence`
+                      : `с Claim (${dims.determinateWithEvidenceCount}/${dims.determinedCount} DET)`}
+                  </p>
+                </div>
+                <div className="space-y-1 border-l border-slate-200 pl-3">
+                  <p className="font-medium text-slate-500">Verification</p>
+                  <p className="font-mono text-xl font-semibold tabular-nums text-slate-900">
+                    {dims.determinateWithVerifiedEvidenceCount}/{dims.totalAxes}
+                  </p>
+                  <p className="text-[11px] leading-snug text-slate-500 tabular-nums">
+                    VERIFIED · {dims.demoOrDraftDeterminateCount} DEMO/DRAFT
+                  </p>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <p className="text-[11px] text-slate-500">
+                  Определённость, покрытие и верификация учитываются раздельно.
+                </p>
                 <button
                   type="button"
                   onClick={() => onOpenLku(activeLang.id)}
@@ -289,6 +330,7 @@ export function ProfilesModule({
               {state.axes.map((axis) => {
                 const entry = activeLang.axes[axis.id];
                 const isEditing = editingAxisId === axis.id;
+                const support = dims.axes.find((a) => a.axisId === axis.id);
                 return (
                   <div key={axis.id} className="p-4">
                     {!isEditing ? (
@@ -301,6 +343,21 @@ export function ProfilesModule({
                             <DeterminacyLabel state={entry.state} />
                             <span aria-hidden="true" className="text-slate-300">·</span>
                             <DataTagLabel tag={entry.dataTag} />
+                            {support && support.supportLevel === 'UNSUPPORTED' && (
+                              <span className="font-mono text-[11px] font-medium text-amber-800">
+                                · Нет Claim/Evidence
+                              </span>
+                            )}
+                            {support && support.supportLevel === 'DEMO_OR_DRAFT' && (
+                              <span className="font-mono text-[11px] text-slate-500">
+                                · Опора: DEMO/DRAFT ({support.evidenceCount}E)
+                              </span>
+                            )}
+                            {support && support.supportLevel === 'VERIFIED' && (
+                              <span className="font-mono text-[11px] font-medium text-teal-800">
+                                · Подтв. VERIFIED ({support.verifiedEvidenceCount}E)
+                              </span>
+                            )}
                           </div>
                           <p className="text-sm text-slate-800">{entry.summary}</p>
                           {(entry.normativeNote || entry.implementationNote) && (
@@ -401,6 +458,14 @@ export function ProfilesModule({
                             />
                           </div>
                         </div>
+                        {axisGuardError.length > 0 && (
+                          <div role="alert" className="space-y-1 border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                            <p className="font-semibold">Невозможно сохранить статус VERIFIED:</p>
+                            {axisGuardError.map((msg, i) => (
+                              <p key={i}>• {msg}</p>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex justify-end">
                           <button type="submit" className="rounded-md bg-[#0f4c81] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#0c3d69]">
                             Сохранить координату
@@ -500,7 +565,8 @@ export function ProfilesModule({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -762,16 +762,15 @@ export function runL6Validation(
       });
     }
     if (d.stage === 'RESOLVED_WITH_PROOF') {
-      const linkedClaims = state.claims.filter((c) => validLinked.includes(c.id));
-      const hasAnyProofEvidence = linkedClaims.some((c) => c.evidenceIds.length > 0);
-      if (!hasAnyProofEvidence) {
+      const check = canResolveDisputeSet(state, d.id);
+      if (!check.allowed) {
         semantic.push({
           id: `sem-dispute-unproven-resolution-${d.id}`,
           contour: 'SEMANTIC',
           severity: 'ERROR',
           code: 'SEM-DISPUTE-RESOLVED-WITHOUT-PROOF',
-          title: `Dispute Set закрыт без доказательства (${d.id})`,
-          description: `Нарушение ADR-009: стадия RESOLVED_WITH_PROOF требует хотя бы одного прикреплённого Evidence. Ссылка на ADR не подменяет доказательство разрешения.`,
+          title: `Dispute Set закрыт без достаточного доказательства (${d.id})`,
+          description: `Нарушение ADR-009 / P1-core: ${check.reasons.join(' ')} Ссылка на ADR не подменяет подтверждённое Evidence.`,
           entityRef: d.id,
           languageId: d.languageId,
         });
@@ -902,6 +901,86 @@ export function runL6Validation(
         entityRef: c.id,
         languageId: c.languageId,
       });
+    }
+
+    if (c.dataTag === 'VERIFIED') {
+      const check = canVerifyClaim(state, c.id);
+      if (!check.allowed) {
+        evidenceFindings.push({
+          id: `ev-unverified-claim-${c.id}`,
+          contour: 'EVIDENCE',
+          severity: 'ERROR',
+          code: 'EV-UNSUPPORTED-VERIFIED-CLAIM',
+          title: `Необоснованный статус VERIFIED у Claim ${c.id}`,
+          description: `Нарушение P1-core: ${check.reasons.join(' ')}`,
+          entityRef: c.id,
+          languageId: c.languageId,
+        });
+      }
+    }
+  }
+
+  // P1-core: check language axes for unsupported DETERMINATE and invalid VERIFIED tags
+  for (const l of langs) {
+    for (const axis of state.axes) {
+      const entry = l.axes[axis.id];
+      if (!entry) continue;
+
+      if (entry.dataTag === 'VERIFIED') {
+        const check = canVerifyAxisEntry(state, l.id, axis.id, entry.state);
+        if (!check.allowed) {
+          evidenceFindings.push({
+            id: `ev-unverified-axis-${l.id}-${axis.id}`,
+            contour: 'EVIDENCE',
+            severity: 'ERROR',
+            code: 'EV-UNSUPPORTED-VERIFIED-AXIS',
+            title: `Необоснованный статус VERIFIED у оси ${axis.id} (${l.name})`,
+            description: `Нарушение P1-core: ${check.reasons.join(' ')}`,
+            entityRef: `${l.id}/${axis.id}`,
+            languageId: l.id,
+          });
+        }
+      }
+
+      if (entry.state === 'DETERMINATE') {
+        const stats = computeAxisComparisonStats(state, l.id, axis.id);
+        const hasClaims = stats.uniqueClaimIds.length > 0;
+        const hasEvidence = stats.uniqueEvidenceIds.length > 0;
+        if (!hasClaims || !hasEvidence) {
+          evidenceFindings.push({
+            id: `ev-axis-unsupported-det-${l.id}-${axis.id}`,
+            contour: 'EVIDENCE',
+            severity: 'WARNING',
+            code: 'EV-AXIS-UNSUPPORTED-DETERMINACY',
+            title: `Неподтверждённая определённость: ${l.name} / ${axis.id}`,
+            description: `Ось отмечена как DETERMINATE, но не имеет ${
+              !hasClaims ? 'привязанных одноязыковых Claim' : 'валидных Evidence'
+            }. Это создаёт иллюзию полноты профиля.`,
+            entityRef: `${l.id}/${axis.id}`,
+            languageId: l.id,
+          });
+        } else {
+          const hasVerifiedEv = stats.uniqueEvidenceIds.some((eid) => {
+            const ev = state.evidence.find((x) => x.id === eid);
+            if (!ev || ev.dataTag !== 'VERIFIED' || ev.scopeCoverage.length === 0) return false;
+            const src = state.sources.find((s) => s.id === ev.sourceId);
+            return Boolean(src && src.dataTag === 'VERIFIED');
+          });
+          if (!hasVerifiedEv) {
+            evidenceFindings.push({
+              id: `ev-axis-demo-only-${l.id}-${axis.id}`,
+              contour: 'EVIDENCE',
+              severity: 'INFO',
+              code: 'EV-AXIS-DEMO-OR-DRAFT-ONLY',
+              title: `Ось DETERMINATE опирается только на DEMO/DRAFT (${l.name} / ${axis.id})`,
+              description: `Свидетельства привязаны (${stats.uniqueEvidenceIds.length} шт.), но ни одно из них ещё не имеет статуса VERIFIED с подтверждённым источником.`,
+              entityRef: `${l.id}/${axis.id}`,
+              languageId: l.id,
+              isInformationalOnly: true,
+            });
+          }
+        }
+      }
     }
   }
 
@@ -1132,6 +1211,283 @@ export function computeAxisComparisonStats(
     sourcesByScopeLayer,
     totalLanguageClaims: langClaimIds.size,
     totalLanguageEvidence,
+  };
+}
+
+export interface GuardResult {
+  allowed: boolean;
+  reasons: string[];
+}
+
+function isEvidenceVerifiedAndUsable(
+  state: PliWorkspaceState,
+  evidenceId: string,
+  expectedClaimId?: string
+): boolean {
+  const ev = state.evidence.find((x) => x.id === evidenceId);
+  if (!ev) return false;
+  if (expectedClaimId && ev.claimId !== expectedClaimId) return false;
+  if (ev.dataTag !== 'VERIFIED') return false;
+  if (ev.scopeCoverage.length === 0) return false;
+  const src = state.sources.find((s) => s.id === ev.sourceId);
+  if (!src || src.dataTag !== 'VERIFIED') return false;
+  return true;
+}
+
+/**
+ * P1-core domain guard (fail-closed, no types.ts changes):
+ * A Claim may be marked VERIFIED only if it is DETERMINATE, has no active DisputeSet,
+ * does not promote RUNTIME_OBSERVATION to NORMATIVE, and links to at least one
+ * existing VERIFIED Evidence backed by a VERIFIED Source with non-empty scopeCoverage.
+ */
+export function canVerifyClaim(state: PliWorkspaceState, claimId: string): GuardResult {
+  const claim = state.claims.find((c) => c.id === claimId);
+  if (!claim) {
+    return { allowed: false, reasons: [`Утверждение ${claimId} не найдено.`] };
+  }
+  const reasons: string[] = [];
+
+  if (claim.determinacy !== 'DETERMINATE') {
+    reasons.push(`Claim имеет статус ${claim.determinacy}, а не DETERMINATE.`);
+  }
+  if (claim.contextLevel === 'NORMATIVE' && claim.origin === 'RUNTIME_OBSERVATION') {
+    reasons.push('Наблюдение реализации (RUNTIME_OBSERVATION) нельзя верифицировать как NORMATIVE.');
+  }
+  const activeDispute = state.disputeSets.find(
+    (d) =>
+      d.stage !== 'RESOLVED_WITH_PROOF' &&
+      (d.claimIds.includes(claim.id) || claim.disputeSetId === d.id)
+  );
+  if (activeDispute) {
+    reasons.push(`Claim участвует в незакрытом Dispute Set ${activeDispute.id}.`);
+  }
+
+  const usableVerifiedEv = claim.evidenceIds.filter((eid) =>
+    isEvidenceVerifiedAndUsable(state, eid, claim.id)
+  );
+  if (claim.evidenceIds.length === 0) {
+    reasons.push('К утверждению не прикреплено ни одного Evidence.');
+  } else if (usableVerifiedEv.length === 0) {
+    reasons.push(
+      'Нет ни одного пригодного Evidence со статусом VERIFIED, непустым scopeCoverage и источником VERIFIED (DRAFT/DEMO не допускаются).'
+    );
+  }
+
+  return { allowed: reasons.length === 0, reasons };
+}
+
+/**
+ * P1-core domain guard for LanguageProfile axis coordinates:
+ * Enforces cross-language isolation (same rule as P0-FIX-001).
+ */
+export function canVerifyAxisEntry(
+  state: PliWorkspaceState,
+  languageId: string,
+  axisId: AxisId,
+  nextState?: DeterminacyState
+): GuardResult {
+  const lang = state.languages.find((l) => l.id === languageId);
+  if (!lang) {
+    return { allowed: false, reasons: [`Языковой профиль ${languageId} не найден.`] };
+  }
+  const entry = lang.axes[axisId];
+  if (!entry) {
+    return { allowed: false, reasons: [`Ось ${axisId} отсутствует в профиле ${lang.name}.`] };
+  }
+  const effectiveState = nextState ?? entry.state;
+  const reasons: string[] = [];
+
+  if (effectiveState !== 'DETERMINATE') {
+    reasons.push(`Ось имеет состояние ${effectiveState}; статус VERIFIED допустим только для DETERMINATE.`);
+  }
+
+  const stats = computeAxisComparisonStats(state, languageId, axisId);
+  if (stats.uniqueClaimIds.length === 0) {
+    reasons.push(`К оси ${axisId} не привязаны одноязыковые утверждения (через механизмы ${lang.name}).`);
+  } else {
+    const hasVerifiedClaim = stats.uniqueClaimIds.some((cid) => canVerifyClaim(state, cid).allowed);
+    if (!hasVerifiedClaim) {
+      reasons.push(
+        `Ни одно из связанных с осью ${axisId} утверждений ${lang.name} не проходит проверку VERIFIED (требуется VERIFIED Evidence от VERIFIED Source с заполненным scopeCoverage).`
+      );
+    }
+  }
+
+  return { allowed: reasons.length === 0, reasons };
+}
+
+/**
+ * P1-core domain guard for closing a DisputeSet (RESOLVED_WITH_PROOF).
+ * Strictly rejects DEMO/DRAFT Evidence and formal ADR links without proof.
+ * Never mutates Claim.determinacy or ClaimVariant.determinacy.
+ */
+export function canResolveDisputeSet(
+  state: PliWorkspaceState,
+  disputeId: string
+): GuardResult {
+  const dispute = state.disputeSets.find((d) => d.id === disputeId);
+  if (!dispute) {
+    return { allowed: false, reasons: [`Dispute Set ${disputeId} не найден.`] };
+  }
+  const reasons: string[] = [];
+
+  if (dispute.claimIds.length === 0) {
+    reasons.push('В Dispute Set не указано ни одного Claim.');
+  }
+
+  const validClaims = dispute.claimIds
+    .map((cid) => state.claims.find((c) => c.id === cid))
+    .filter((c): c is ClaimRecord => Boolean(c));
+
+  if (validClaims.length !== dispute.claimIds.length) {
+    reasons.push('В Dispute Set присутствуют битые ссылки на несуществующие Claim.');
+  }
+
+  if (dispute.adrRef && !state.adrs.some((a) => a.id === dispute.adrRef)) {
+    reasons.push(`Ссылка adrRef (${dispute.adrRef}) указывает на несуществующий ADR.`);
+  }
+
+  const unprovenClaimIds: string[] = [];
+  for (const claim of validClaims) {
+    const hasVerifiedProof = claim.evidenceIds.some((eid) =>
+      isEvidenceVerifiedAndUsable(state, eid, claim.id)
+    );
+    if (!hasVerifiedProof) {
+      unprovenClaimIds.push(claim.id);
+    }
+  }
+  if (validClaims.length > 0 && unprovenClaimIds.length > 0) {
+    reasons.push(
+      `У спорящих утверждений (${unprovenClaimIds.join(', ')}) нет пригодного Evidence со статусом VERIFIED, непустым scopeCoverage и источником VERIFIED (DEMO/DRAFT и ссылка на ADR не закрывают спор).`
+    );
+  }
+
+  return { allowed: reasons.length === 0, reasons };
+}
+
+export interface AxisSupportStatus {
+  axisId: AxisId;
+  state: DeterminacyState;
+  dataTag: PliWorkspaceState['languages'][number]['axes'][AxisId]['dataTag'];
+  claimCount: number;
+  evidenceCount: number;
+  verifiedEvidenceCount: number;
+  supportLevel: 'VERIFIED' | 'DEMO_OR_DRAFT' | 'UNSUPPORTED' | 'NOT_DETERMINATE';
+}
+
+export interface ProfileThreeDimensions {
+  totalAxes: number;
+  // 1. Determination (L1)
+  determinedCount: number;
+  hypothesisOrAmbiguousCount: number;
+  disputedCount: number;
+  unknownOrInsuffCount: number;
+  // 2. Coverage (L4 via same-language Mechanisms -> Claims -> Evidence)
+  axesWithClaimsCount: number;
+  determinateWithClaimsCount: number;
+  determinateWithoutClaimsCount: number;
+  determinateWithEvidenceCount: number;
+  determinateWithoutEvidenceCount: number;
+  // 3. Verification (strict VERIFIED Evidence + Source)
+  determinateWithVerifiedEvidenceCount: number;
+  verifiedAxesCount: number;
+  demoOrDraftDeterminateCount: number;
+  axes: AxisSupportStatus[];
+}
+
+/**
+ * P1-core three-dimension profile integrity breakdown:
+ * Separates Determination (L1), Coverage (L4), and Verification (VERIFIED proof).
+ */
+export function computeProfileThreeDimensions(
+  state: PliWorkspaceState,
+  languageId: string
+): ProfileThreeDimensions {
+  const lang = state.languages.find((l) => l.id === languageId);
+  const axes: AxisSupportStatus[] = [];
+
+  let determinedCount = 0;
+  let hypothesisOrAmbiguousCount = 0;
+  let disputedCount = 0;
+  let unknownOrInsuffCount = 0;
+  let axesWithClaimsCount = 0;
+  let determinateWithClaimsCount = 0;
+  let determinateWithoutClaimsCount = 0;
+  let determinateWithEvidenceCount = 0;
+  let determinateWithoutEvidenceCount = 0;
+  let determinateWithVerifiedEvidenceCount = 0;
+  let verifiedAxesCount = 0;
+  let demoOrDraftDeterminateCount = 0;
+
+  if (lang) {
+    for (const axis of state.axes) {
+      const entry = lang.axes[axis.id];
+      const st: DeterminacyState = entry?.state ?? 'UNKNOWN';
+      const tag = entry?.dataTag ?? 'DRAFT';
+      const stats = computeAxisComparisonStats(state, languageId, axis.id);
+      const claimCount = stats.uniqueClaimIds.length;
+      const evidenceCount = stats.uniqueEvidenceIds.length;
+      const verifiedEvidenceCount = stats.uniqueEvidenceIds.filter((eid) =>
+        isEvidenceVerifiedAndUsable(state, eid)
+      ).length;
+
+      if (claimCount > 0) axesWithClaimsCount += 1;
+      if (tag === 'VERIFIED') verifiedAxesCount += 1;
+
+      let supportLevel: AxisSupportStatus['supportLevel'] = 'NOT_DETERMINATE';
+
+      if (st === 'DETERMINATE') {
+        determinedCount += 1;
+        if (claimCount > 0) determinateWithClaimsCount += 1;
+        else determinateWithoutClaimsCount += 1;
+
+        if (evidenceCount > 0) determinateWithEvidenceCount += 1;
+        else determinateWithoutEvidenceCount += 1;
+
+        if (claimCount > 0 && verifiedEvidenceCount > 0) {
+          determinateWithVerifiedEvidenceCount += 1;
+          supportLevel = 'VERIFIED';
+        } else if (claimCount > 0 && evidenceCount > 0) {
+          demoOrDraftDeterminateCount += 1;
+          supportLevel = 'DEMO_OR_DRAFT';
+        } else {
+          supportLevel = 'UNSUPPORTED';
+        }
+      } else if (st === 'DISPUTED') {
+        disputedCount += 1;
+      } else if (st === 'HYPOTHESIS' || st === 'AMBIGUOUS') {
+        hypothesisOrAmbiguousCount += 1;
+      } else {
+        unknownOrInsuffCount += 1;
+      }
+
+      axes.push({
+        axisId: axis.id,
+        state: st,
+        dataTag: tag,
+        claimCount,
+        evidenceCount,
+        verifiedEvidenceCount,
+        supportLevel,
+      });
+    }
+  }
+
+  return {
+    totalAxes: state.axes.length,
+    determinedCount,
+    hypothesisOrAmbiguousCount,
+    disputedCount,
+    unknownOrInsuffCount,
+    axesWithClaimsCount,
+    determinateWithClaimsCount,
+    determinateWithoutClaimsCount,
+    determinateWithEvidenceCount,
+    determinateWithoutEvidenceCount,
+    determinateWithVerifiedEvidenceCount,
+    verifiedAxesCount,
+    demoOrDraftDeterminateCount,
+    axes,
   };
 }
 

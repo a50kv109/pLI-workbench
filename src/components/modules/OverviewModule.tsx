@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import {
+  computeProfileThreeDimensions,
   computeWorkspaceMetrics,
-  getLanguageCompleteness,
   runL6Validation,
 } from '../../core/engine';
 import type { NavModuleId, PliWorkspaceState } from '../../core/types';
@@ -155,14 +155,14 @@ export function OverviewModule({ state, onNavigate }: OverviewModuleProps) {
                 <tr>
                   <th className="px-4 py-3 whitespace-nowrap">Язык</th>
                   <th className="px-4 py-3 whitespace-nowrap">Редакция / Scope</th>
-                  <th className="px-4 py-3 text-right whitespace-nowrap">Оси</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Опр. / Покр. / Вериф.</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">Мех.</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">LKU</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {state.languages.map((lang) => {
-                  const comp = getLanguageCompleteness(lang, state.axes);
+                  const dims = computeProfileThreeDimensions(state, lang.id);
                   const mechCount = state.mechanisms.filter((m) => m.languageId === lang.id).length;
                   return (
                     <tr key={lang.id} className="transition-colors hover:bg-slate-50/70">
@@ -175,10 +175,17 @@ export function OverviewModule({ state, onNavigate }: OverviewModuleProps) {
                       <td className="px-4 py-3 text-xs text-slate-600">
                         {lang.edition}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-slate-700">
-                        {comp.filled}/{comp.total}
+                      <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-slate-700 whitespace-nowrap">
+                        <div>
+                          {dims.determinedCount} / {dims.axesWithClaimsCount} / {dims.determinateWithVerifiedEvidenceCount}
+                        </div>
                         <div className="text-[11px] text-slate-400">
-                          {comp.unknown} UNKNOWN
+                          из {dims.totalAxes} · {dims.unknownOrInsuffCount} UNK
+                          {dims.determinateWithoutEvidenceCount > 0 && (
+                            <span className="ml-1 text-amber-800">
+                              · {dims.determinateWithoutEvidenceCount} без Ev
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs tabular-nums text-slate-700">
@@ -200,7 +207,7 @@ export function OverviewModule({ state, onNavigate }: OverviewModuleProps) {
             </table>
           </div>
           <p className="text-xs text-slate-500">
-            Профили используют единую универсальную модель. Неизученные координаты честно имеют статус UNKNOWN или INSUFFICIENT_DATA.
+            Профили разделяют три независимых измерения: Опр. (DETERMINATE, L1) / Покр. (оси с Claim, L4) / Вериф. (VERIFIED Evidence). Неизученные координаты имеют статус UNKNOWN или INSUFFICIENT_DATA.
           </p>
         </section>
 
