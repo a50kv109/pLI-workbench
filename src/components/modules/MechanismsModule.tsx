@@ -7,6 +7,11 @@ interface MechanismsModuleProps {
   state: PliWorkspaceState;
   initialLanguageFilter?: string;
   onAddMechanism: (mech: MechanismRecord) => void;
+  onUpdateMechanismLinks: (
+    mechanismId: string,
+    linkedSourceIds: string[],
+    linkedClaimIds: string[]
+  ) => void;
   onJumpToClaims: (languageId: string) => void;
 }
 
@@ -14,6 +19,7 @@ export function MechanismsModule({
   state,
   initialLanguageFilter,
   onAddMechanism,
+  onUpdateMechanismLinks,
   onJumpToClaims,
 }: MechanismsModuleProps) {
   const [search, setSearch] = useState('');
@@ -29,8 +35,16 @@ export function MechanismsModule({
   const [category, setCategory] = useState('Управление памятью');
   const [contextKind, setContextKind] = useState<MechanismRecord['contextKind']>('NORMATIVE');
   const [selectedAxes, setSelectedAxes] = useState<AxisId[]>(['AX-MEM']);
+  const [newLinkedSources, setNewLinkedSources] = useState<string[]>([]);
+  const [newLinkedClaims, setNewLinkedClaims] = useState<string[]>([]);
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
+
+  // Inline link editor for existing mechanism
+  const [editingMechId, setEditingMechId] = useState<string | null>(null);
+  const [editSources, setEditSources] = useState<string[]>([]);
+  const [editClaims, setEditClaims] = useState<string[]>([]);
+  const [showAllLangClaims, setShowAllLangClaims] = useState(false);
 
   const filtered = state.mechanisms.filter((m) => {
     if (langFilter !== 'ALL' && m.languageId !== langFilter) return false;
@@ -54,6 +68,26 @@ export function MechanismsModule({
     );
   }
 
+  function toggleId(list: string[], id: string): string[] {
+    return list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+  }
+
+  function startEditLinks(m: MechanismRecord) {
+    if (editingMechId === m.id) {
+      setEditingMechId(null);
+      return;
+    }
+    setEditingMechId(m.id);
+    setEditSources(m.linkedSourceIds);
+    setEditClaims(m.linkedClaimIds);
+    setShowAllLangClaims(false);
+  }
+
+  function saveEditLinks(mechanismId: string) {
+    onUpdateMechanismLinks(mechanismId, editSources, editClaims);
+    setEditingMechId(null);
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!name.trim() || !description.trim()) {
@@ -75,13 +109,15 @@ export function MechanismsModule({
       description: description.trim(),
       axisIds: selectedAxes,
       contextKind,
-      linkedClaimIds: [],
-      linkedSourceIds: [],
+      linkedClaimIds: newLinkedClaims,
+      linkedSourceIds: newLinkedSources,
       dataTag: 'DRAFT',
     });
     setName('');
     setVersion('');
     setDescription('');
+    setNewLinkedSources([]);
+    setNewLinkedClaims([]);
     setFormError('');
     setShowAdd(false);
   }
@@ -168,6 +204,54 @@ export function MechanismsModule({
             <label htmlFor="m-desc" className="block text-xs font-medium text-slate-700">Описание *</label>
             <textarea id="m-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
           </div>
+          <div className="grid grid-cols-1 gap-4 border-t border-slate-200 pt-3 md:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium text-slate-700">Источники (linkedSourceIds)</p>
+              <div className="mt-1.5 max-h-28 space-y-1 overflow-y-auto rounded border border-slate-200 p-2 text-[11px]">
+                {state.sources.length === 0 ? (
+                  <p className="text-slate-400">Источников пока нет.</p>
+                ) : (
+                  state.sources.map((s) => (
+                    <label key={s.id} className="flex items-start gap-2 text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={newLinkedSources.includes(s.id)}
+                        onChange={() => setNewLinkedSources((prev) => toggleId(prev, s.id))}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <span className="font-mono font-medium">{s.id}</span> · {s.edition}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
+            </div>
+            <div>
+              <p className="text-xs font-medium text-slate-700">Утверждения языка (linkedClaimIds)</p>
+              <div className="mt-1.5 max-h-28 space-y-1 overflow-y-auto rounded border border-slate-200 p-2 text-[11px]">
+                {state.claims.filter((c) => c.languageId === langId).length === 0 ? (
+                  <p className="text-slate-400">Для выбранного языка пока нет Claim.</p>
+                ) : (
+                  state.claims
+                    .filter((c) => c.languageId === langId)
+                    .map((c) => (
+                      <label key={c.id} className="flex items-start gap-2 text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={newLinkedClaims.includes(c.id)}
+                          onChange={() => setNewLinkedClaims((prev) => toggleId(prev, c.id))}
+                          className="mt-0.5"
+                        />
+                        <span>
+                          <span className="font-mono font-medium">{c.id}</span> · {c.subject} / {c.predicate}
+                        </span>
+                      </label>
+                    ))
+                )}
+              </div>
+            </div>
+          </div>
           {formError && <p className="text-xs font-medium text-rose-700">{formError}</p>}
           <div className="flex justify-end">
             <button type="submit" className="rounded-md bg-[#0f4c81] px-4 py-2 text-xs font-medium text-white hover:bg-[#0c3d69]">
@@ -235,12 +319,87 @@ export function MechanismsModule({
             ) : (
               filtered.map((m) => {
                 const langName = state.languages.find((l) => l.id === m.languageId)?.name ?? m.languageId;
+                const isEditingLinks = editingMechId === m.id;
+                const candidateClaims = showAllLangClaims
+                  ? state.claims
+                  : state.claims.filter((c) => c.languageId === m.languageId);
                 return (
                   <tr key={m.id} className="align-top hover:bg-slate-50/70">
                     <td className="px-4 py-3 max-w-sm">
                       <div className="font-mono text-[11px] text-slate-500">{m.id} · {m.category}</div>
                       <div className="mt-0.5 font-semibold text-slate-900">{m.name}</div>
                       <p className="mt-1 leading-relaxed text-slate-600">{m.description}</p>
+                      {isEditingLinks && (
+                        <div className="mt-3 space-y-2.5 border border-slate-300 bg-slate-50 p-3 text-[11px]">
+                          <p className="font-semibold text-slate-800">Привязка источников и Claim ({m.id})</p>
+                          <div>
+                            <p className="font-medium text-slate-700">Источники</p>
+                            <div className="mt-1 max-h-28 space-y-1 overflow-y-auto rounded border border-slate-200 bg-white p-2">
+                              {state.sources.map((s) => (
+                                <label key={s.id} className="flex items-start gap-2 text-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={editSources.includes(s.id)}
+                                    onChange={() => setEditSources((prev) => toggleId(prev, s.id))}
+                                    className="mt-0.5"
+                                  />
+                                  <span>
+                                    <span className="font-mono font-medium">{s.id}</span> · {s.edition} ({s.kind})
+                                  </span>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="flex items-center justify-between">
+                              <p className="font-medium text-slate-700">Claim</p>
+                              <label className="inline-flex items-center gap-1 text-slate-500">
+                                <input
+                                  type="checkbox"
+                                  checked={showAllLangClaims}
+                                  onChange={(e) => setShowAllLangClaims(e.target.checked)}
+                                />
+                                Все языки
+                              </label>
+                            </div>
+                            <div className="mt-1 max-h-28 space-y-1 overflow-y-auto rounded border border-slate-200 bg-white p-2">
+                              {candidateClaims.length === 0 ? (
+                                <p className="text-slate-400">Для данного языка Claim ещё нет.</p>
+                              ) : (
+                                candidateClaims.map((c) => (
+                                  <label key={c.id} className="flex items-start gap-2 text-slate-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={editClaims.includes(c.id)}
+                                      onChange={() => setEditClaims((prev) => toggleId(prev, c.id))}
+                                      className="mt-0.5"
+                                    />
+                                    <span>
+                                      <span className="font-mono font-medium">{c.id}</span> · {c.subject} / {c.predicate}
+                                    </span>
+                                  </label>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingMechId(null)}
+                              className="px-2 py-1 text-slate-600 hover:text-slate-900"
+                            >
+                              Отмена
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveEditLinks(m.id)}
+                              className="rounded bg-[#0f4c81] px-3 py-1 font-medium text-white hover:bg-[#0c3d69]"
+                            >
+                              Сохранить связи
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="font-medium text-slate-900">{langName}</div>
@@ -252,14 +411,29 @@ export function MechanismsModule({
                     <td className="px-4 py-3 font-mono whitespace-nowrap text-slate-700">
                       {m.contextKind}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => onJumpToClaims(m.languageId)}
-                        className="text-[#0f4c81] hover:underline"
-                      >
-                        {m.linkedClaimIds.length}C / {m.linkedSourceIds.length}S
-                      </button>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums">
+                      <div className="flex flex-col items-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onJumpToClaims(m.languageId)}
+                          className="text-[#0f4c81] hover:underline whitespace-nowrap"
+                        >
+                          {m.linkedClaimIds.length}C / {m.linkedSourceIds.length}S
+                        </button>
+                        {(m.linkedClaimIds.length > 0 || m.linkedSourceIds.length > 0) && (
+                          <span className="max-w-[180px] text-right text-[10px] leading-snug text-slate-500 break-words">
+                            {[...m.linkedClaimIds, ...m.linkedSourceIds].join(', ')}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Связать источники и утверждения для ${m.id}`}
+                          onClick={() => startEditLinks(m)}
+                          className="font-sans text-[11px] font-medium text-slate-600 hover:text-[#0f4c81] hover:underline whitespace-nowrap"
+                        >
+                          {isEditingLinks ? 'Скрыть панель' : 'Связать'}
+                        </button>
+                      </div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <DataTagLabel tag={m.dataTag} />

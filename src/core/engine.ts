@@ -1,4 +1,5 @@
 import type {
+  AxisId,
   ClaimRecord,
   ContourSummary,
   DeterminacyState,
@@ -6,6 +7,7 @@ import type {
   LigEdge,
   LigNode,
   PliWorkspaceState,
+  SourceRecord,
   ValidationFinding,
 } from './types';
 
@@ -433,6 +435,8 @@ export function runL6Validation(
   const validAxisIds = new Set(state.axes.map((a) => a.id));
   const validNodeIds = new Set(ligNodes.map((n) => n.id));
   const validClaimIds = new Set(state.claims.map((c) => c.id));
+  const validMechanismIds = new Set(state.mechanisms.map((m) => m.id));
+  const claimLangMap = new Map(state.claims.map((c) => [c.id, c.languageId]));
 
   // 1. STRUCTURAL VALIDATION
   const structural: ValidationFinding[] = [];
@@ -511,6 +515,34 @@ export function runL6Validation(
         });
       }
     }
+    for (const sid of m.linkedSourceIds) {
+      if (!validSourceIds.has(sid)) {
+        structural.push({
+          id: `str-mech-badsrc-${m.id}-${sid}`,
+          contour: 'STRUCTURAL',
+          severity: 'ERROR',
+          code: 'STR-MECH-BAD-SRC',
+          title: `Битая ссылка на источник ${sid} в механизме ${m.id}`,
+          description: `Механизм «${m.name}» ссылается на несуществующий источник ${sid}.`,
+          entityRef: m.id,
+          languageId: m.languageId,
+        });
+      }
+    }
+    for (const cid of m.linkedClaimIds) {
+      if (!validClaimIds.has(cid)) {
+        structural.push({
+          id: `str-mech-badclm-${m.id}-${cid}`,
+          contour: 'STRUCTURAL',
+          severity: 'ERROR',
+          code: 'STR-MECH-BAD-CLAIM',
+          title: `Битая ссылка на Claim ${cid} в механизме ${m.id}`,
+          description: `Механизм «${m.name}» ссылается на несуществующее утверждение ${cid}.`,
+          entityRef: m.id,
+          languageId: m.languageId,
+        });
+      }
+    }
   }
 
   for (const c of claims) {
@@ -553,6 +585,122 @@ export function runL6Validation(
           languageId: c.languageId,
         });
       }
+    }
+  }
+
+  // Validate EvidenceRecord referential integrity (respecting languageId filter when known)
+  for (const ev of state.evidence) {
+    const evLangId = claimLangMap.get(ev.claimId);
+    if (languageId && evLangId && evLangId !== languageId) continue;
+    if (!validClaimIds.has(ev.claimId)) {
+      structural.push({
+        id: `str-ev-badclm-${ev.id}-${ev.claimId}`,
+        contour: 'STRUCTURAL',
+        severity: 'ERROR',
+        code: 'STR-EV-BAD-CLAIM',
+        title: `Битая ссылка на Claim ${ev.claimId} в Evidence ${ev.id}`,
+        description: `Свидетельство ${ev.id} привязано к несуществующему утверждению ${ev.claimId}.`,
+        entityRef: ev.id,
+        languageId: evLangId,
+      });
+    }
+    if (!validSourceIds.has(ev.sourceId)) {
+      structural.push({
+        id: `str-ev-badsrc-${ev.id}-${ev.sourceId}`,
+        contour: 'STRUCTURAL',
+        severity: 'ERROR',
+        code: 'STR-EV-BAD-SRC',
+        title: `Битая ссылка на источник ${ev.sourceId} в Evidence ${ev.id}`,
+        description: `Свидетельство ${ev.id} ссылается на несуществующий источник ${ev.sourceId}.`,
+        entityRef: ev.id,
+        languageId: evLangId,
+      });
+    }
+  }
+
+  // Validate DisputeSet claim references (previously silently filtered in Semantic)
+  for (const d of disputes) {
+    for (const cid of d.claimIds) {
+      if (!validClaimIds.has(cid)) {
+        structural.push({
+          id: `str-dsp-badclm-${d.id}-${cid}`,
+          contour: 'STRUCTURAL',
+          severity: 'ERROR',
+          code: 'STR-DISPUTE-BAD-CLAIM',
+          title: `Битая ссылка на Claim ${cid} в Dispute Set ${d.id}`,
+          description: `Спор «${d.title}» ссылается на несуществующее утверждение ${cid}.`,
+          entityRef: d.id,
+          languageId: d.languageId,
+        });
+      }
+    }
+  }
+
+  // Validate LigNode references according to node type (do not require all 3 refs on every node)
+  for (const n of ligNodes) {
+    if (n.type === 'AXIS_REF') {
+      if (!n.axisId || !validAxisIds.has(n.axisId)) {
+        structural.push({
+          id: `str-node-axis-${n.id}`,
+          contour: 'STRUCTURAL',
+          severity: 'ERROR',
+          code: 'STR-NODE-BAD-AXIS',
+          title: `Некорректная ссылка на ось у узла ${n.id}`,
+          description: `Узел типа AXIS_REF обязан ссылаться на существующую ось UPLCM-Grid.`,
+          entityRef: n.id,
+          languageId: n.languageId,
+        });
+      }
+    } else if (n.axisId && !validAxisIds.has(n.axisId)) {
+      structural.push({
+        id: `str-node-axis-${n.id}`,
+        contour: 'STRUCTURAL',
+        severity: 'ERROR',
+        code: 'STR-NODE-BAD-AXIS',
+        title: `Несуществующая ось ${n.axisId} у узла ${n.id}`,
+        description: `Заданная необязательная ссылка axisId указывает на неизвестную ось.`,
+        entityRef: n.id,
+        languageId: n.languageId,
+      });
+    }
+
+    if (n.type === 'MECHANISM_NODE') {
+      if (!n.mechanismId || !validMechanismIds.has(n.mechanismId)) {
+        structural.push({
+          id: `str-node-mech-${n.id}`,
+          contour: 'STRUCTURAL',
+          severity: 'ERROR',
+          code: 'STR-NODE-BAD-MECH',
+          title: `Некорректная ссылка на механизм у узла ${n.id}`,
+          description: `Узел типа MECHANISM_NODE обязан ссылаться на существующий MechanismRecord.`,
+          entityRef: n.id,
+          languageId: n.languageId,
+        });
+      }
+    } else if (n.mechanismId && !validMechanismIds.has(n.mechanismId)) {
+      structural.push({
+        id: `str-node-mech-${n.id}`,
+        contour: 'STRUCTURAL',
+        severity: 'ERROR',
+        code: 'STR-NODE-BAD-MECH',
+        title: `Несуществующий механизм ${n.mechanismId} у узла ${n.id}`,
+        description: `Заданная необязательная ссылка mechanismId указывает на отсутствующий механизм.`,
+        entityRef: n.id,
+        languageId: n.languageId,
+      });
+    }
+
+    if (n.claimId && !validClaimIds.has(n.claimId)) {
+      structural.push({
+        id: `str-node-clm-${n.id}`,
+        contour: 'STRUCTURAL',
+        severity: 'ERROR',
+        code: 'STR-NODE-BAD-CLAIM',
+        title: `Несуществующий Claim ${n.claimId} у узла ${n.id}`,
+        description: `Заданная ссылка claimId указывает на отсутствующее утверждение.`,
+        entityRef: n.id,
+        languageId: n.languageId,
+      });
     }
   }
 
@@ -740,6 +888,20 @@ export function runL6Validation(
         entityRef: c.id,
         languageId: c.languageId,
       });
+    } else if (
+      c.contextLevel === 'NORMATIVE' &&
+      c.origin === 'IMPLEMENTATION_DOC'
+    ) {
+      evidenceFindings.push({
+        id: `ev-impldoc-check-scope-${c.id}`,
+        contour: 'EVIDENCE',
+        severity: 'WARNING',
+        code: 'EV-IMPL-DOC-CHECK-SCOPE',
+        title: `Проверьте Scope: IMPLEMENTATION_DOC на NORMATIVE (${c.id})`,
+        description: `Документация реализации может разъяснять норму языка, но требует явной проверки границ Scope, чтобы не перенести свойство L5 в L1.`,
+        entityRef: c.id,
+        languageId: c.languageId,
+      });
     }
   }
 
@@ -879,6 +1041,98 @@ export function getLanguageCompleteness(
     total,
     unknown,
     ratio: total > 0 ? Math.round((filled / total) * 100) : 0,
+  };
+}
+
+export type SourceLayerPrefix =
+  | 'CORE'
+  | 'STDLIB_SPEC'
+  | 'STDLIB_API_DOC'
+  | 'RUNTIME'
+  | 'UNCLASSIFIED';
+
+export function classifySourceScopePrefix(scopeBoundary: string): SourceLayerPrefix {
+  const s = scopeBoundary.trimStart();
+  if (s.startsWith('[CORE]')) return 'CORE';
+  if (s.startsWith('[STDLIB_SPEC]')) return 'STDLIB_SPEC';
+  if (s.startsWith('[STDLIB_API_DOC]')) return 'STDLIB_API_DOC';
+  if (s.startsWith('[RUNTIME]')) return 'RUNTIME';
+  return 'UNCLASSIFIED';
+}
+
+export interface AxisComparisonStats {
+  mechanismIds: string[];
+  uniqueClaimIds: string[];
+  uniqueEvidenceIds: string[];
+  uniqueSourceIds: string[];
+  sourcesByKind: Partial<Record<SourceRecord['kind'], number>>;
+  sourcesByScopeLayer: Partial<Record<SourceLayerPrefix, number>>;
+  totalLanguageClaims: number;
+  totalLanguageEvidence: number;
+}
+
+/**
+ * Pure deduplicated aggregation for CompareModule without modifying types.ts:
+ * Claims and Evidence are scoped to an axis ONLY via MechanismRecord.axisIds -> linkedClaimIds.
+ * Duplicate claimIds/evidenceIds/sourceIds shared across mechanisms on the same axis are counted once.
+ * Sources are broken down by kind and temporary scope prefix — count alone never implies normativity.
+ */
+export function computeAxisComparisonStats(
+  state: PliWorkspaceState,
+  languageId: string,
+  axisId: AxisId
+): AxisComparisonStats {
+  const axisMechs = state.mechanisms.filter(
+    (m) => m.languageId === languageId && m.axisIds.includes(axisId)
+  );
+  const validClaimIds = new Set(state.claims.map((c) => c.id));
+  const sourceMap = new Map(state.sources.map((s) => [s.id, s]));
+
+  const claimIdSet = new Set<string>();
+  const sourceIdSet = new Set<string>();
+  for (const m of axisMechs) {
+    for (const cid of m.linkedClaimIds) {
+      if (validClaimIds.has(cid)) claimIdSet.add(cid);
+    }
+    for (const sid of m.linkedSourceIds) {
+      if (sourceMap.has(sid)) sourceIdSet.add(sid);
+    }
+  }
+
+  const evidenceIdSet = new Set<string>();
+  for (const ev of state.evidence) {
+    if (claimIdSet.has(ev.claimId)) {
+      evidenceIdSet.add(ev.id);
+      if (sourceMap.has(ev.sourceId)) sourceIdSet.add(ev.sourceId);
+    }
+  }
+
+  const sourcesByKind: Partial<Record<SourceRecord['kind'], number>> = {};
+  const sourcesByScopeLayer: Partial<Record<SourceLayerPrefix, number>> = {};
+  for (const sid of sourceIdSet) {
+    const src = sourceMap.get(sid);
+    if (!src) continue;
+    sourcesByKind[src.kind] = (sourcesByKind[src.kind] ?? 0) + 1;
+    const layer = classifySourceScopePrefix(src.scopeBoundary);
+    sourcesByScopeLayer[layer] = (sourcesByScopeLayer[layer] ?? 0) + 1;
+  }
+
+  const langClaimIds = new Set(
+    state.claims.filter((c) => c.languageId === languageId).map((c) => c.id)
+  );
+  const totalLanguageEvidence = state.evidence.filter((ev) =>
+    langClaimIds.has(ev.claimId)
+  ).length;
+
+  return {
+    mechanismIds: axisMechs.map((m) => m.id),
+    uniqueClaimIds: Array.from(claimIdSet),
+    uniqueEvidenceIds: Array.from(evidenceIdSet),
+    uniqueSourceIds: Array.from(sourceIdSet),
+    sourcesByKind,
+    sourcesByScopeLayer,
+    totalLanguageClaims: langClaimIds.size,
+    totalLanguageEvidence,
   };
 }
 

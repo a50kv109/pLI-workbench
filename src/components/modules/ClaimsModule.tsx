@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { getClaimIdentityKey } from '../../core/engine';
 import type {
@@ -53,6 +53,18 @@ export function ClaimsModule({
   const [selectedClaimId, setSelectedClaimId] = useState(
     initialClaimId || state.claims[0]?.id || ''
   );
+  const [evTagFilter, setEvTagFilter] = useState<'ALL' | EvidenceRecord['dataTag']>('ALL');
+
+  useEffect(() => {
+    setLangFilter(initialLanguageId || 'ALL');
+  }, [initialLanguageId]);
+
+  useEffect(() => {
+    if (initialClaimId) {
+      setTab('claims');
+      setSelectedClaimId(initialClaimId);
+    }
+  }, [initialClaimId]);
 
   // Add Claim form
   const [showAddClaim, setShowAddClaim] = useState(false);
@@ -90,8 +102,11 @@ export function ClaimsModule({
   // Add Source form
   const [sTitle, setSTitle] = useState('');
   const [sRef, setSRef] = useState('');
+  const [sEdition, setSEdition] = useState('');
+  const [sLayerPrefix, setSLayerPrefix] = useState<'' | '[CORE]' | '[STDLIB_SPEC]' | '[STDLIB_API_DOC]' | '[RUNTIME]'>('');
   const [sScope, setSScope] = useState('');
   const [sKind, setSKind] = useState<SourceRecord['kind']>('LANGUAGE_SPEC');
+  const [sError, setSError] = useState('');
 
   function handleAddVariantSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -202,19 +217,29 @@ export function ClaimsModule({
 
   function handleAddSource(e: React.FormEvent) {
     e.preventDefault();
-    if (!sTitle.trim() || !sRef.trim()) return;
+    if (!sTitle.trim() || !sRef.trim() || !sEdition.trim()) {
+      setSError('Обязательны название источника, ссылка/раздел и точная редакция (edition).');
+      return;
+    }
+    const rawScope = sScope.trim() || 'Границы применимости к уточнению';
+    const scopeBoundary = sLayerPrefix && !rawScope.startsWith('[')
+      ? `${sLayerPrefix} ${rawScope}`
+      : rawScope;
     onAddSource({
       id: `SRC-${String(state.sources.length + 1).padStart(2, '0')}`,
       title: sTitle.trim(),
       kind: sKind,
       reference: sRef.trim(),
-      scopeBoundary: sScope.trim() || 'К уточнению',
-      edition: 'DRAFT',
+      scopeBoundary,
+      edition: sEdition.trim(),
       dataTag: 'DRAFT',
     });
     setSTitle('');
     setSRef('');
+    setSEdition('');
+    setSLayerPrefix('');
     setSScope('');
+    setSError('');
   }
 
   return (
@@ -665,66 +690,190 @@ export function ClaimsModule({
       )}
 
       {tab === 'sources' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-7">
-            <h2 className="text-sm font-semibold text-slate-900">Источники (Sources)</h2>
+        <div className="space-y-8">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-7">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Источники ({state.sources.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Ссылка сама по себе не является доказательством конкретного утверждения.
+                </p>
+              </div>
+              <div className="overflow-x-auto border border-slate-200 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 font-medium text-slate-600">
+                    <tr>
+                      <th className="px-4 py-2.5">ID / Тип</th>
+                      <th className="px-4 py-2.5">Источник, редакция и Scope</th>
+                      <th className="px-4 py-2.5">Метка</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {state.sources.map((s) => (
+                      <tr key={s.id} className="align-top">
+                        <td className="px-4 py-3 font-mono whitespace-nowrap">
+                          <div className="font-semibold text-slate-900">{s.id}</div>
+                          <div className="text-[11px] text-slate-500">{s.kind}</div>
+                        </td>
+                        <td className="px-4 py-3 space-y-0.5">
+                          <div className="font-medium text-slate-900">{s.title}</div>
+                          <div className="text-[11px] text-slate-700">
+                            <span className="font-medium">Редакция:</span>{' '}
+                            <span className="font-mono">{s.edition}</span>
+                          </div>
+                          <div className="font-mono text-[11px] text-slate-500 break-all">{s.reference}</div>
+                          <div className="text-slate-600">Scope: {s.scopeBoundary}</div>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap"><DataTagLabel tag={s.dataTag} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddSource} className="space-y-3 border border-slate-200 bg-white p-5 lg:col-span-5">
+              <h2 className="text-sm font-semibold text-slate-900">Добавить источник</h2>
+              <div>
+                <label htmlFor="s-title" className="block text-xs font-medium text-slate-700">Название источника *</label>
+                <input id="s-title" type="text" value={sTitle} onChange={(e) => setSTitle(e.target.value)} placeholder="Напр. Java Language Specification SE 21" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="s-kind" className="block text-xs font-medium text-slate-700">Тип записи</label>
+                  <select id="s-kind" value={sKind} onChange={(e) => setSKind(e.target.value as SourceRecord['kind'])} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-xs">
+                    <option value="LANGUAGE_SPEC">LANGUAGE_SPEC</option>
+                    <option value="RFC_PROPOSAL">RFC_PROPOSAL</option>
+                    <option value="COMPILER_DOCS">COMPILER_DOCS</option>
+                    <option value="PAPER">PAPER</option>
+                    <option value="BENCHMARK_LOG">BENCHMARK_LOG</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="s-edition" className="block text-xs font-medium text-slate-700">Редакция / версия *</label>
+                  <input id="s-edition" type="text" value={sEdition} onChange={(e) => setSEdition(e.target.value)} placeholder="Напр. Python 3.11 / Java SE 21" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="s-ref" className="block text-xs font-medium text-slate-700">Версионная ссылка / раздел *</label>
+                <input id="s-ref" type="text" value={sRef} onChange={(e) => setSRef(e.target.value)} placeholder="docs.python.org/3.11/... (без utm_*)" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
+              </div>
+              <div>
+                <label htmlFor="s-layer" className="block text-xs font-medium text-slate-700">Временный префикс слоя (конвенция до ADR)</label>
+                <select id="s-layer" value={sLayerPrefix} onChange={(e) => setSLayerPrefix(e.target.value as typeof sLayerPrefix)} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-xs">
+                  <option value="">Без префикса</option>
+                  <option value="[CORE]">[CORE] — нормативная спецификация ядра</option>
+                  <option value="[STDLIB_SPEC]">[STDLIB_SPEC] — нормативная спецификация API</option>
+                  <option value="[STDLIB_API_DOC]">[STDLIB_API_DOC] — официальная документация API (не авто-норма)</option>
+                  <option value="[RUNTIME]">[RUNTIME] — реализация L5 / runtime</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="s-scope" className="block text-xs font-medium text-slate-700">Границы применимости</label>
+                <input id="s-scope" type="text" value={sScope} onChange={(e) => setSScope(e.target.value)} placeholder="Что покрывает и что не покрывает источник" className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
+              </div>
+              {sError && <p className="text-xs font-medium text-rose-700">{sError}</p>}
+              <button type="submit" className="w-full rounded-md bg-[#0f4c81] px-4 py-2 text-xs font-medium text-white hover:bg-[#0c3d69]">
+                Зарегистрировать источник
+              </button>
+            </form>
+          </div>
+
+          {/* Full Evidence Registry table */}
+          <div className="space-y-3 border-t border-slate-200 pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Реестр доказательств (Evidence, {state.evidence.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Отображает, какие именно утверждения подтверждены конкретными источниками и охватом Scope.
+                </p>
+              </div>
+              <select
+                aria-label="Фильтр Evidence по метке"
+                value={evTagFilter}
+                onChange={(e) => setEvTagFilter(e.target.value as typeof evTagFilter)}
+                className="rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+              >
+                <option value="ALL">Все метки</option>
+                <option value="VERIFIED">VERIFIED</option>
+                <option value="DEMO">DEMO</option>
+                <option value="DRAFT">DRAFT</option>
+              </select>
+            </div>
+
             <div className="overflow-x-auto border border-slate-200 bg-white">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 font-medium text-slate-600">
                   <tr>
-                    <th className="px-4 py-2.5">ID / Тип</th>
-                    <th className="px-4 py-2.5">Источник и границы применимости</th>
-                    <th className="px-4 py-2.5">Метка</th>
+                    <th className="px-4 py-2.5">Evidence / Тип</th>
+                    <th className="px-4 py-2.5">Claim</th>
+                    <th className="px-4 py-2.5">Источник / Редакция</th>
+                    <th className="px-4 py-2.5">Содержание и покрытие</th>
+                    <th className="px-4 py-2.5">Дата / Метка</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {state.sources.map((s) => (
-                    <tr key={s.id}>
-                      <td className="px-4 py-3 font-mono whitespace-nowrap">
-                        <div className="font-semibold text-slate-900">{s.id}</div>
-                        <div className="text-[11px] text-slate-500">{s.kind}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">{s.title}</div>
-                        <div className="font-mono text-[11px] text-slate-500">{s.reference}</div>
-                        <div className="mt-0.5 text-slate-600">Scope: {s.scopeBoundary}</div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap"><DataTagLabel tag={s.dataTag} /></td>
-                    </tr>
-                  ))}
+                  {state.evidence
+                    .filter((ev) => evTagFilter === 'ALL' || ev.dataTag === evTagFilter)
+                    .map((ev) => {
+                      const claim = state.claims.find((c) => c.id === ev.claimId);
+                      const src = state.sources.find((s) => s.id === ev.sourceId);
+                      return (
+                        <tr key={ev.id} className="align-top hover:bg-slate-50/70">
+                          <td className="px-4 py-3 font-mono whitespace-nowrap">
+                            <div className="font-semibold text-slate-900">{ev.id}</div>
+                            <div className="text-[11px] text-slate-500">{ev.kind}</div>
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {claim ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLangFilter('ALL');
+                                  setSelectedClaimId(claim.id);
+                                  setTab('claims');
+                                }}
+                                className="text-left font-mono text-[#0f4c81] hover:underline"
+                              >
+                                {claim.id}
+                              </button>
+                            ) : (
+                              <span className="font-mono text-rose-700">{ev.claimId} (не найден)</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            {src ? (
+                              <div>
+                                <div className="font-mono text-[11px] font-medium text-slate-900">{src.id}</div>
+                                <div className="text-[11px] text-slate-600">{src.edition}</div>
+                              </div>
+                            ) : (
+                              <span className="font-mono text-rose-700">{ev.sourceId} (не найден)</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 max-w-md space-y-1">
+                            <p className="text-slate-800">{ev.summary}</p>
+                            {ev.scopeCoverage.length > 0 && (
+                              <p className="font-mono text-[11px] text-slate-500">
+                                Покрытие: {ev.scopeCoverage.join(', ')}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 font-mono whitespace-nowrap">
+                            <div className="text-[11px] text-slate-500">{ev.observedAt}</div>
+                            <DataTagLabel tag={ev.dataTag} />
+                          </td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
           </div>
-
-          <form onSubmit={handleAddSource} className="space-y-3 border border-slate-200 bg-white p-5 lg:col-span-5">
-            <h2 className="text-sm font-semibold text-slate-900">Добавить источник</h2>
-            <div>
-              <label htmlFor="s-title" className="block text-xs font-medium text-slate-700">Название источника *</label>
-              <input id="s-title" type="text" value={sTitle} onChange={(e) => setSTitle(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
-            </div>
-            <div>
-              <label htmlFor="s-kind" className="block text-xs font-medium text-slate-700">Тип</label>
-              <select id="s-kind" value={sKind} onChange={(e) => setSKind(e.target.value as SourceRecord['kind'])} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-xs">
-                <option value="LANGUAGE_SPEC">LANGUAGE_SPEC</option>
-                <option value="RFC_PROPOSAL">RFC_PROPOSAL</option>
-                <option value="COMPILER_DOCS">COMPILER_DOCS</option>
-                <option value="PAPER">PAPER</option>
-                <option value="BENCHMARK_LOG">BENCHMARK_LOG</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="s-ref" className="block text-xs font-medium text-slate-700">Ссылка / раздел *</label>
-              <input id="s-ref" type="text" value={sRef} onChange={(e) => setSRef(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
-            </div>
-            <div>
-              <label htmlFor="s-scope" className="block text-xs font-medium text-slate-700">Границы применимости</label>
-              <input id="s-scope" type="text" value={sScope} onChange={(e) => setSScope(e.target.value)} className="mt-1 w-full rounded border border-slate-300 px-3 py-2 text-xs" />
-            </div>
-            <button type="submit" className="w-full rounded-md bg-[#0f4c81] px-4 py-2 text-xs font-medium text-white hover:bg-[#0c3d69]">
-              Зарегистрировать источник
-            </button>
-          </form>
         </div>
       )}
     </div>

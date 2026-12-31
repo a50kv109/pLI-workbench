@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   evaluateAllOf,
   evaluateAnyOfDetailed,
@@ -23,6 +23,10 @@ interface ValidationModuleProps {
 export function ValidationModule({ state, initialLanguageId }: ValidationModuleProps) {
   const [tab, setTab] = useState<'contours' | 'scenarios' | 'audit' | 'combinators'>('contours');
   const [langScope, setLangScope] = useState(initialLanguageId || 'ALL');
+
+  useEffect(() => {
+    setLangScope(initialLanguageId || 'ALL');
+  }, [initialLanguageId]);
 
   // Interactive ANY_OF tester (Round 6.2 remark 2.4 + 7 audit criteria)
   const [targetRegions, setTargetRegions] = useState('normal-exit, exception-unwind, signal-abort');

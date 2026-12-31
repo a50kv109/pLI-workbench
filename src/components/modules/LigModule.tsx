@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   detectLigCycles,
   findConflictPairs,
@@ -46,13 +46,22 @@ export function LigModule({
   initialLanguageId,
   onJumpToClaim,
 }: LigModuleProps) {
-  const defaultLang =
-    state.ligNodes.some((n) => n.languageId === initialLanguageId)
-      ? (initialLanguageId as string)
-      : 'lang-rust';
+  const hasInitialLang = Boolean(
+    initialLanguageId && state.languages.some((l) => l.id === initialLanguageId)
+  );
+  const defaultLang = hasInitialLang
+    ? (initialLanguageId as string)
+    : 'lang-rust';
   const [langId, setLangId] = useState(defaultLang);
   const [edgeFilter, setEdgeFilter] = useState<LigEdgeType | 'ALL'>('ALL');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialLanguageId && state.languages.some((l) => l.id === initialLanguageId)) {
+      setLangId(initialLanguageId);
+      setSelectedNodeId(null);
+    }
+  }, [initialLanguageId, state.languages]);
 
   const nodes = useMemo(
     () => state.ligNodes.filter((n) => n.languageId === langId),
@@ -184,7 +193,7 @@ export function LigModule({
                 Подграф LIG для выбранного языка пока пуст
               </p>
               <p className="mt-1 max-w-md text-xs text-slate-500">
-                Демонстрационные цепочки добавлены для Rust (ALL_OF), Python (GUARDED_BY_HOST и CONFLICTS_WITH) и C++ (ANY_OF).
+                Для этого языка узлы и связи взаимодействия механизмов (слой L3) ещё не добавлены. Выберите другой язык выше или импортируйте снимок JSON с заполненным графом.
               </p>
             </div>
           ) : (

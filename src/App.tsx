@@ -121,6 +121,8 @@ export default function App() {
   const [activeModule, setActiveModule] = useState<NavModuleId>('overview');
   const [selectedLanguageId, setSelectedLanguageId] = useState<string>('lang-rust');
   const [mechanismsLangFilter, setMechanismsLangFilter] = useState<string | undefined>(undefined);
+  const [claimsLangFilter, setClaimsLangFilter] = useState<string | undefined>(undefined);
+  const [validationLangFilter, setValidationLangFilter] = useState<string | undefined>(undefined);
   const [focusedClaimId, setFocusedClaimId] = useState<string | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -137,8 +139,12 @@ export default function App() {
     if (languageId) {
       setSelectedLanguageId(languageId);
       setMechanismsLangFilter(module === 'mechanisms' ? languageId : undefined);
-    } else if (module === 'mechanisms') {
-      setMechanismsLangFilter(undefined);
+      setClaimsLangFilter(module === 'claims' ? languageId : undefined);
+      setValidationLangFilter(module === 'validation' ? languageId : undefined);
+    } else {
+      if (module === 'mechanisms') setMechanismsLangFilter(undefined);
+      if (module === 'claims') setClaimsLangFilter(undefined);
+      if (module === 'validation') setValidationLangFilter(undefined);
     }
     setFocusedClaimId(undefined);
     setDrawerOpen(false);
@@ -148,6 +154,9 @@ export default function App() {
     const claim = state.claims.find((c) => c.id === claimId);
     if (claim) {
       setSelectedLanguageId(claim.languageId);
+      setClaimsLangFilter(claim.languageId);
+    } else {
+      setClaimsLangFilter(undefined);
     }
     setFocusedClaimId(claimId);
     setActiveModule('claims');
@@ -242,6 +251,26 @@ export default function App() {
       ...prev,
       lastUpdated: new Date().toISOString().slice(0, 10),
       mechanisms: [...prev.mechanisms, mech],
+    }));
+  }
+
+  function handleUpdateMechanismLinks(
+    mechanismId: string,
+    linkedSourceIds: string[],
+    linkedClaimIds: string[]
+  ) {
+    setState((prev) => ({
+      ...prev,
+      lastUpdated: new Date().toISOString().slice(0, 10),
+      mechanisms: prev.mechanisms.map((m) =>
+        m.id === mechanismId
+          ? {
+              ...m,
+              linkedSourceIds: Array.from(new Set(linkedSourceIds)),
+              linkedClaimIds: Array.from(new Set(linkedClaimIds)),
+            }
+          : m
+      ),
     }));
   }
 
@@ -491,6 +520,7 @@ export default function App() {
               state={state}
               initialLanguageFilter={mechanismsLangFilter}
               onAddMechanism={handleAddMechanism}
+              onUpdateMechanismLinks={handleUpdateMechanismLinks}
               onJumpToClaims={(id) => handleNavigate('claims', id)}
             />
           )}
@@ -505,6 +535,7 @@ export default function App() {
             <ClaimsModule
               state={state}
               initialClaimId={focusedClaimId}
+              initialLanguageId={claimsLangFilter}
               onAddClaim={handleAddClaim}
               onAddVariant={handleAddClaimVariant}
               onCreateDisputeSet={handleCreateDisputeSet}
@@ -514,7 +545,10 @@ export default function App() {
             />
           )}
           {activeModule === 'validation' && (
-            <ValidationModule state={state} />
+            <ValidationModule
+              state={state}
+              initialLanguageId={validationLangFilter}
+            />
           )}
           {activeModule === 'compare' && (
             <CompareModule state={state} />
