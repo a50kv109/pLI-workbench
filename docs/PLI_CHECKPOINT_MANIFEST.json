@@ -1,0 +1,129 @@
+{
+  "checkpoint_id": "pli-checkpoint-0.6.2-p0-p1-core-freeze",
+  "checkpoint_name": "PLI Foundation 0.6.2 + P0 + P1-core",
+  "freeze_date": "2026-12-31",
+  "foundation_version": "PLI Foundation 0.6.2",
+  "schema_version": "0.6.2-draft",
+  "package_version": "0.6.2",
+  "git_commit_hash": "UNKNOWN",
+  "git_tag": "UNKNOWN",
+  "checkpoint_status": "FROZEN_WITH_KNOWN_LIMITATIONS",
+  "included_packages": [
+    "PLI Foundation 0.6.2 (UPLCM-Grid, LKU L0-L6, LIG, 4 independent L6 contours)",
+    "P0 Implementation",
+    "P0-FIX-001 (cross-language claim isolation in computeAxisComparisonStats / CompareModule)",
+    "P1-core (domain guards, L6 checks, separated profile dimensions)",
+    "P1-core-review-fix (canVerifyClaim-aligned Verification metric, CLAIM_NOT_VERIFIABLE, honest DisputeSet and scopeCoverage diagnostics)"
+  ],
+  "frozen_files_or_components": [
+    {
+      "path": "src/core/types.ts",
+      "sha256": "a523a4c47a3c42c943a93ae5aed76fb9372b51397efd9809292944f4327df85d",
+      "role": "Domain schema (no P1-strict fields)"
+    },
+    {
+      "path": "src/core/seed.ts",
+      "sha256": "a212028574108a2d562352f3eefbc6b863546e4c5379756589ebb00a78b1ca7f",
+      "role": "Initial Foundation 0.6.2 seed state (DEMO records, AX-INTEROP OPEN_ISSUE)"
+    },
+    {
+      "path": "src/core/engine.ts",
+      "sha256": "3afdad94b4b84eaf24bf4ebc97c30fbd20c722ac46a5fa315caa8477147b58ac",
+      "role": "Pure logic: L6 contours, LIG, ANY_OF/ALL_OF, P0-FIX-001 isolation, P1-core guards, three profile dimensions"
+    },
+    {
+      "path": "src/core/engine.test.ts",
+      "sha256": "fdefc4b5ccadba2c01e16ff563692e6d5f0259db4de97edfa36d29eaf523a456",
+      "role": "27 unit and regression tests (node:test + tsx)"
+    },
+    {
+      "path": "src/App.tsx",
+      "sha256": "f8f0d699ed31825568959b941d1be0928f44cedaf30bdfe5ccadfc108199c9ba",
+      "role": "Application shell and guard wiring for axis updates and DisputeSet stage changes"
+    },
+    {
+      "path": "src/components/modules/CompareModule.tsx",
+      "sha256": "2b4e485c5c7c7db7d3a49d88557c75728405e1a341935811d3f9c57e1613f129",
+      "role": "Cross-language comparison consuming isolated computeAxisComparisonStats()"
+    },
+    {
+      "path": "src/components/modules/ProfilesModule.tsx",
+      "sha256": "e822715a8dbc73ca4bd1dba0b93cbad04bb013ee19bd3c2da33a3dbd97e88c28",
+      "role": "Three-dimension profile view and VERIFIED guard feedback"
+    },
+    {
+      "path": "src/components/modules/OverviewModule.tsx",
+      "sha256": "b21bcde760bc584583943c6947ab9e2c09e58f9dd3e9cff709627a20aa636f7f",
+      "role": "Workspace overview with separated Determination / Coverage / Verification metrics"
+    },
+    {
+      "path": "src/components/modules/ClaimsModule.tsx",
+      "sha256": "c4419dc8346670de635321fa4e4f37d0790535ba483ffc78b6eecc4db15a0939",
+      "role": "Claim, Evidence, and DisputeSet UI with RESOLVED_WITH_PROOF guard and caveats"
+    },
+    {
+      "path": "docs/adr/*",
+      "sha256": "UNKNOWN",
+      "role": "ADR-008 through ADR-010 (ADR-001..ADR-007 absent in source archive)"
+    }
+  ],
+  "known_limitations": [
+    "No formal Scope Alignment between Evidence.scopeCoverage and Claim.anchorScope (only non-empty trimmed scopeCoverage presence is checked).",
+    "No full Dispute Resolution Attestation model (missing resolutionKind, resolutionEvidenceIds, resolutionNote).",
+    "No Evidence Lifecycle model (missing withdrawal/supersession statuses and supersededById chain).",
+    "Presence of VERIFIED Evidence on disputing Claims does not prove contradiction resolution (flagged by SEM-DISPUTE-RESOLUTION-UNATTESTED).",
+    "Populated links or fields alone do not establish claim truth or formal proof.",
+    "Earlier overview documents (e.g. README sections above Current Engineering Baseline, VALIDATION_AND_TESTING.md) still reference the pre-P0 count of 13 tests.",
+    "Independent external test execution against the exported ZIP remains unreproduced due to missing node_modules and npm install timeout in the external environment."
+  ],
+  "deferred_packages": [
+    {
+      "package": "P1-strict",
+      "status": "DEFERRED_NOT_STARTED",
+      "scope": [
+        "Evidence lifecycle (withdrawal/supersession)",
+        "Formal Scope alignment",
+        "Dispute resolution metadata and attestation",
+        "ClaimVariant.anchorScope",
+        "Additional Evidence applicability checks"
+      ]
+    }
+  ],
+  "validation_summary": {
+    "unit_tests": {
+      "command": "npm test",
+      "runner": "tsx --test src/core/engine.test.ts",
+      "status": "PASS",
+      "total": 27,
+      "passed": 27,
+      "failed": 0,
+      "origin": "EXECUTED_IN_CURRENT_FREEZE_RUN"
+    },
+    "typecheck_and_lint": {
+      "command": "npm run lint",
+      "runner": "tsc --noEmit",
+      "status": "PASS",
+      "origin": "EXECUTED_IN_CURRENT_FREEZE_RUN"
+    },
+    "build": {
+      "command": "npm run build",
+      "runner": "vite build",
+      "status": "PASS",
+      "warnings": [
+        "vite.config.ts:22:40 __dirname native configLoader deprecation warning",
+        "dist/assets/index-BPJTE1QQ.js chunk size 763.28 kB > 500 kB"
+      ],
+      "origin": "EXECUTED_IN_CURRENT_FREEZE_RUN"
+    },
+    "browser_verification": {
+      "status": "PRIOR_RUN_PASS_NOT_RERUN_IN_FREEZE",
+      "origin": "PREVIOUS_ASSISTANT_RUN_PLAYWRIGHT_CLI",
+      "note": "Not re-executed during this documentation-only freeze; prior checks reported 0 console errors/warnings."
+    },
+    "external_independent_reproduction": {
+      "status": "UNKNOWN",
+      "origin": "EXTERNAL_AUDIT_ZIP_REVIEW",
+      "note": "Source code and tests reviewed statically; npm install timed out in external audit environment."
+    }
+  }
+}

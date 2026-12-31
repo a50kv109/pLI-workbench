@@ -8,6 +8,17 @@
 
 ---
 
+## Current Engineering Baseline
+
+- **Контрольная точка:** `PLI Foundation 0.6.2 + P0 + P0-FIX-001 + P1-core + P1-core-review-fix` (`pli-checkpoint-0.6.2-p0-p1-core-freeze`, зафиксирована `2026-12-31`).
+- **Статус:** `FROZEN_WITH_KNOWN_LIMITATIONS` (commit hash: `UNKNOWN` — репозиторий без `.git`).
+- **Что входит:** основа `PLI Foundation 0.6.2` (`UPLCM-Grid`, `LKU L0–L6`, `LIG`, 4 независимых контура `L6`), пакет `P0`, исправление межъязыковой изоляции `P0-FIX-001`, пакет `P1-core` (доменные проверки `VERIFIED` и `RESOLVED_WITH_PROOF`, разделённые измерения профиля) и корректировка `P1-core-review-fix` (`canVerifyClaim()`-согласованная верификация, `CLAIM_NOT_VERIFIABLE`, честные оговорки по `DisputeSet` и `scopeCoverage`). Актуальный набор проверок содержит **27 модульных тестов** (подробности и хеши — в документе фиксации и manifest).
+- **Что заморожено:** `src/core/types.ts`, `src/core/seed.ts` (`schemaVersion: "0.6.2-draft"`), `src/core/engine.ts`, `src/core/engine.test.ts`, `src/App.tsx`, UI-модули, `UPLCM`/`LKU`/`LIG`/`L6` и `ADR-008`–`ADR-010`.
+- **Следующий отдельный этап:** `P1-strict` (не начат): жизненный цикл `Evidence`, формальный `Scope Alignment`, метаданные разрешения споров, `ClaimVariant.anchorScope` и дополнительные проверки применимости `Evidence`.
+- **Документы фиксации:** [PLI_CHECKPOINT_P1_CORE_FREEZE.md](./docs/PLI_CHECKPOINT_P1_CORE_FREEZE.md) · [PLI_CHECKPOINT_MANIFEST.json](./docs/PLI_CHECKPOINT_MANIFEST.json).
+
+---
+
 ## Зачем нужен PLI
 
 - Отделить **фундаментальные свойства языков** (координаты `UPLCM-Grid`) от синтаксиса и особенностей конкретных реализаций (`L5`).
