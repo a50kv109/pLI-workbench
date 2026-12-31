@@ -1,9 +1,9 @@
 # B03_FINGERPRINT_AND_REPRODUCIBILITY_SPEC.md
 
-- **Status:** `PHASE_2_READY_FOR_REAUDIT` (`PLI-B05-B03 — Phase 1 F-01/F-02 + Phase 2 W-11/W-12`)
+- **Status:** `PHASE_2_1_READY_FOR_REAUDIT` (`PLI-B05-B03 — Phase 1 F-01/F-02 + Phase 2 W-11/W-12 + Phase 2.1 F-01 Consistency`)
 - **Baseline:** `PLI Foundation 0.6.2-draft` + `P1-core Freeze` (read-only; zero source edits)
-- **Scope:** Resolves **F-01** (`stateFingerprint` & `diversityOk` uniqueness), **F-02** (counterexample artifact schema, `iteration`/`profile`), **W-11** (`canonicalSignature` binding & ID/timestamp invariance), and **W-12** (`reproCommand` & `deriveIterationSeed` contract)
-- **Related Phase 2 Specs:** `docs/transfer/B03_DESIGN_BINDING_GATE.md` (`W-05`, `W-07..W-09`), `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md` (`W-10` independent oracles & `outcomeClass` taxonomy)
+- **Scope:** Resolves **F-01** (`stateFingerprint` & `diversityOk` uniqueness, including `statementClass` & canonical tie-handling), **F-02** (counterexample artifact schema, `iteration`/`profile`), **W-11** (`canonicalSignature` binding & ID/timestamp invariance), and **W-12** (`reproCommand` & `deriveIterationSeed` contract)
+- **Related Phase 2/2.1 Specs:** `docs/transfer/B03_DESIGN_BINDING_GATE.md` (`W-05`, `W-07..W-09`), `docs/transfer/B03_INVARIANT_VERIFICATION_MATRIX.md` (`W-10` independent oracles & `outcomeClass` taxonomy)
 - **Explicitly Out of Scope (Deferred):**
   - Implementation (`src/core/property-generators.ts`, `src/core/engine.properties.test.ts`, `tests/properties/**`) — **LOCKED** (`M2 Coding` not started)
   - Shrinking (`v0.1` deferred), `M3`, `M4`, `P1-strict`, `FutureModelGenerator`
@@ -36,6 +36,7 @@ The following fields MUST NEVER enter the canonical fingerprint payload:
 | `ClaimRevision.timestamp`, `ClaimRevision.author` | Volatile actor/time metadata (only `revisions.length` is retained) |
 | Raw generated `id` strings of `LanguageProfile`, `MechanismRecord`, `SourceRecord`, `EvidenceRecord`, `ClaimRecord`, `ClaimVariant`, `DisputeSetRecord`, `LigNode`, `LigEdge`, `AdrRecord`, `OpenQuestionRecord`, `ImplementationContext` | Random/arbitrary identifiers; replaced by structural reference classes and canonical graph indices (Section 1.4) |
 | Free-text prose (`title`, `titleRu`, `name`, `summary`, `note`, `description`, `label`, `interpretationNote`, `blockingReason`, `reference`, `paradigmSummary`, `dialect`, `edition`, `l0ScopeNote`, `shortDesc`, `normativeNote`, `implementationNote`, `normativeStatement`, `implementationStatement`, `targetHost`, `notes`, `category`, `languageVersion`) | Cosmetic wording noise unless explicitly mapped to a structural feature below |
+| Raw wording of `Claim.subject`, `Claim.predicate`, `Claim.anchorScope`, `Claim.statement`, `ClaimVariant.statement` | Replaced by `{ shape, eqClass }` equivalence-class tokens (`S*`, `P*`, `SC*`, `ST*`), `keyClass` (`K*`), and `W-08` overlap flags (Section 1.4); raw text MUST NOT enter canonical payload |
 
 *Retained domain catalog identifiers:* `AxisId` (`'AX-EXEC'..'AX-HOST'`, `src/core/types.ts:1`) and `ProjectionId` (`'PRJ-SAFETY'..'PRJ-RELIABILITY'`, `types.ts:13`) are fixed normative vocabulary values, NOT random IDs, and **are** retained.
 
@@ -66,11 +67,13 @@ Counts alone are **prohibited**. The canonical projection captures the **relatio
    - `axes`: sorted by `AxisId`, retaining `{ id, status, intersections: sorted(AxisId[]) }`
    - `parameters`: sorted multiset of `{ axisId, valueKind, originTag }`
    - `projections`: sorted by `ProjectionId`, retaining `{ status, sourceAxes: sorted(AxisId[]) }`
-2. **Equivalence-Class Partitioning for Key & Scope Strings:**
-   - Compute deterministic equivalence classes *within the state* (independent of raw wording, sensitive to equality/overlap/shape):
-     - `Claim.subject`, `Claim.predicate`, `Claim.anchorScope` → each receives `{ shape, eqClass }` where `eqClass` is assigned canonically (`'S0'..'Sn'`, `'P0'..'Pn'`, `'SC0'..'SCn'`) ordered by `(frequency desc, structural role signature asc)`.
-     - Canonical `getClaimIdentityKey` groups (`subject::predicate::anchorScope` normalized as in `src/core/engine.ts:18`) → recorded as `keyClass` (`'K0'..'Kn'`) plus `duplicateClaimKeyGroupSizes` (sorted integer array of group sizes `> 1`, separated into `sameLanguage` and `crossLanguage`).
-     - `Evidence.scopeCoverage` entries → each entry retains `{ shape: 'EMPTY' | 'WHITESPACE_ONLY' | 'NON_EMPTY', eqClassOrNull }` (preserving duplicates!), where `NON_EMPTY` entries sharing canonical normalized text with a `Claim.anchorScope` reuse that same `'SC*'` class; otherwise assigned `'EC0'..'ECn'`. *(Note: does NOT imply formal semantic scope alignment in `engine.ts` — purely tracks structural token shape/sharing.)*
+2. **Equivalence-Class Partitioning for Key, Scope & Statement Strings (Zero Raw Wording):**
+   - Compute deterministic equivalence classes *within the state* (independent of arbitrary wording, sensitive strictly to equality/difference/shape):
+     - `Claim.subject`, `Claim.predicate`, `Claim.anchorScope` → each produces `{ shape, eqClass }` (`'S0'..'Sn'`, `'P0'..'Pn'`, `'SC0'..'SCn'`; `'EMPTY'` and `'WHITESPACE_ONLY'` get `eqClass: null`).
+     - **`Claim.statement` and `ClaimVariant.statement` (`F-01` ↔ `W-08`):** each produces `statementClass: { shape, eqClass }` (`'ST0'..'STn'`, or `null` when empty/whitespace) over canonical normalized statement text (`NFC -> trim -> collapse \s+ -> toLowerCase`). Two identical statements (across Claims or ClaimVariants) MUST receive the same `'ST*'` token; two differing statements MUST receive distinct `'ST*'` tokens; changing words uniformly across a state while preserving equality/difference topology MUST yield identical `'ST*'` assignment!
+     - Canonical `getClaimIdentityKey` groups (`subject::predicate::anchorScope` normalized as in `src/core/engine.ts:18`) → recorded as `keyClass` (`'K0'..'Kn'`) plus `duplicateClaimKeyGroupSizes` (separated into `sameLanguage` and `crossLanguage`).
+     - **Equivalence-class ordering (independent of input array order & raw IDs):** class numbers (`S0..`, `P0..`, `SC0..`, `ST0..`, `K0..`) are assigned ONLY after sorting distinct canonical values by `(frequency desc, structuralRoleSignature asc)` using strictly structural attributes (containing entity's `determinacy`/`origin`/`contextLevel`/degree — **never** raw wording hash, input index, or raw `id`); remaining ties receive shared structural tie-class tokens without input-order bias.
+     - `Evidence.scopeCoverage` entries → each entry retains `{ shape: 'EMPTY' | 'WHITESPACE_ONLY' | 'NON_EMPTY', eqClassOrNull }` (preserving duplicates!), where `NON_EMPTY` entries sharing canonical normalized text with a `Claim.anchorScope` reuse that same `'SC*'` class; otherwise assigned `'EC0'..'ECn'`.
      - `Source.scopeBoundary` → mapped to `SourceLayerPrefix` (`'CORE' | 'STDLIB_SPEC' | 'STDLIB_API_DOC' | 'RUNTIME' | 'UNCLASSIFIED'`, matching `classifySourceScopePrefix`, `engine.ts:1157`) plus whitespace `shape`.
      - `LigNode.scopeRegions` → sorted multiset of `{ shape, eqClass }` sharing the `'SC*'`/`'EC*'` namespace.
 3. **Reference Class Taxonomy (no raw IDs):**
@@ -82,55 +85,56 @@ Counts alone are **prohibited**. The canonical projection captures the **relatio
    - `'ABSENT'` — optional field is omitted / `undefined` / `null` (distinct from `'DANGLING'`!)
    - `'EMPTY_STRING'` — reference field is `''` or whitespace-only
    - `'SELF_REF'` — graph edge `from === to` or self-referential target
-4. **Canonical Node Indexing (Graph Topology Without Random IDs):**
-   - For each entity collection with incoming/outgoing references (`languages`, `mechanisms`, `sources`, `evidence`, `claims`, `disputeSets`, `ligNodes`, `adrs`):
-     1. Compute each entity's **local feature tuple** (all enum/state/shape/degree/ref-class attributes below, excluding raw `id` and timestamps).
-     2. Run **2-round deterministic structural refinement** (Weisfeiler-Lehman-style):
-        - Round 0: sort entities by canonical JSON of their local feature tuple.
-        - Round 1 & 2: augment each entity with the sorted multiset of neighbor Round-(r-1) signatures (along typed links) and re-sort deterministically by ASCII code-unit order.
-     3. Assign canonical positional indices (`L0..`, `M0..`, `SRC0..`, `EV0..`, `C0..`, `D0..`, `N0..`, `ADR0..`).
-     4. Rewrite every **valid** reference to its canonical index (e.g., `["VALID_CROSS_LANG", "C2"]` instead of `["VALID_CROSS_LANG", "claim-rand-983"]`) and every broken reference to `["DANGLING", null]` (preserving multiplicity and distinguishing distinct dangling targets only by count/intra-state equality via `'DX0'..'DXn'` when referenced multiple times).
-5. **Per-Collection Canonical Projections (all `0.6.2-draft` entities):**
-   - **`languages[]`:** `{ canonId, dataTag, normativeSourcesCount, implKinds: sorted(kind[]), implDataTags: sorted(dataTag[]), axes: map<AxisId, { present: boolean, state: DeterminacyState|null, dataTag: DataOriginTag|null }> }`
-   - **`mechanisms[]`:** `{ canonId, langRef, axisRefs: sorted(refClass+AxisId[]), contextKind, dataTag, linkedClaimRefs: sorted(ref tuple[]), linkedSourceRefs: sorted(ref tuple[]), duplicateAxisRefCount, duplicateClaimRefCount, duplicateSourceRefCount }`
-   - **`sources[]`:** `{ canonId, kind, layerPrefix, scopeBoundaryShape, dataTag, incomingRefCounts: { evidence, claim, claimVariant, mechanism } }` *(explicitly captures `disjoint_source_present` when all 4 counts are `0`!)*
-   - **`evidence[]`:** `{ canonId, claimRef, sourceRef, kind, dataTag, scopeCoverage: sorted({ shape, eqClass }[]), hasAnyTrimmedScope: boolean, matchesClaimEvidenceIdsBacklink: boolean }`
-   - **`claims[]`:** `{ canonId, langRef, subject, predicate, anchorScope, keyClass, origin, justification, determinacy, contextLevel, dataTag, sourceRefs: sorted(ref tuple[]), evidenceRefs: sorted(ref tuple[]), disputeSetRef, hasDrift: boolean|null, revisionCount, variants: sorted({ origin, justification, determinacy, sourceRefs: sorted(ref tuple[]) }[]), duplicateSourceRefCount, duplicateEvidenceRefCount }`
-   - **`disputeSets[]`:** `{ canonId, langRef, stage, dataTag, adrRef, claimRefs: sorted(ref tuple[]), duplicateClaimRefCount }`
-   - **`ligNodes[]`:** `{ canonId, langRef, type, combinatorKind|null, determinacy|null, dataTag, axisRef, mechanismRef, claimRef, scopeRegions: sorted({ shape, eqClass }[]) }`
-   - **`ligEdges[]`:** `{ langRef, type, hasCondition: boolean, fromRef, toRef, isSelfLoop: boolean }`
-   - **`adrs[]`:** `{ canonId, status, linkedDocsCount }`
-   - **Other top-level arrays** (`openQuestions`, `foundationDocs`, `auditItems`, `scenarios`, `epistemicChecks`): sorted multisets of their enum/status fields (`severity`/`status`/`verdict`/`layer`) so structural changes are not silently lost.
-6. **Explicit Duplicate & Asymmetry Summary Block:**
-   - `duplicateIdsByCollection`: count of duplicate raw `id` entries inside each registry (so duplicate IDs are never collapsed by a `Map`!)
+4. **Canonical Node Indexing & Honest Tie-Handling (Option B — No GI-Completeness Claim):**
+   - For entity registries (`languages`, `mechanisms`, `sources`, `evidence`, `claims`, `disputeSets`, `ligNodes`, `adrs`):
+     1. Compute each entity's **local structural feature tuple** (enums, state, `shape`/`eqClass` tokens, degrees, ref-classes — strictly **excluding** raw `id`, input array index, timestamps, and free-text wording).
+     2. Run iterative WL-style neighborhood refinement (`r = 1..maxRounds`, stopping at fixed point or `maxRounds = min(N, 6)`), at each round augmenting every entity with the sorted ASCII multiset of typed neighbor signatures from round `r - 1`.
+     3. **Strict rule when two nodes STILL tie after fixed point / `maxRounds`:**
+        - **NEVER** break ties using input array order, raw `id`, or timestamps (this guarantees renaming IDs or permuting arrays **never** alters `stateFingerprint`).
+        - All entities sharing an indistinguishable post-refinement signature form a **structural twin equivalence group** and receive the **same shared group token** (e.g., `C_G3` instead of arbitrary `C3`/`C4`), so every reference pointing to either member emits the exact same canonical multiset token.
+        - Record explicit tie diagnostics in the fingerprint envelope: `canonicalTieDetected: boolean` (`tiedGroups.length > 0`) and `tiedGroupSizes: sorted({ collection, groupSize }[])`.
+     4. Rewrite every **valid** reference to `["<refClass>", "<canonToken>"]` and every dangling reference to `["DANGLING", "<DX*>" | null]` (`'DX0'..'DXn'` assigned purely by multiplicity/structural consumer signature).
+5. **Per-Collection Canonical Projections (all `0.6.2-draft` entities — NO raw `subject`/`predicate`/`anchorScope`/`statement`):**
+   - **`languages[]`:** `{ canonToken, dataTag, normativeSourcesCount, implKinds: sorted(kind[]), implDataTags: sorted(dataTag[]), axes: map<AxisId, { present: boolean, state: DeterminacyState|null, dataTag: DataOriginTag|null }> }`
+   - **`mechanisms[]`:** `{ canonToken, langRef, axisRefs: sorted(refClass+AxisId[]), contextKind, dataTag, linkedClaimRefs: sorted(ref tuple[]), linkedSourceRefs: sorted(ref tuple[]), duplicateAxisRefCount, duplicateClaimRefCount, duplicateSourceRefCount }`
+   - **`sources[]`:** `{ canonToken, kind, layerPrefix, scopeBoundaryShape, dataTag, incomingRefCounts: { evidence, claim, claimVariant, mechanism } }` *(explicitly captures `disjoint_source_present` including `ClaimVariant.sourceIds` per `W-09`!)*
+   - **`evidence[]`:** `{ canonToken, claimRef, sourceRef, kind, dataTag, scopeCoverage: sorted({ shape, eqClass }[]), hasAnyTrimmedScope: boolean, matchesClaimEvidenceIdsBacklink: boolean }`
+   - **`claims[]`:** `{ canonToken, langRef, subjectClass: { shape, eqClass }, predicateClass: { shape, eqClass }, anchorScopeClass: { shape, eqClass }, statementClass: { shape, eqClass }, keyClass, origin, justification, determinacy, contextLevel, dataTag, sourceRefs: sorted(ref tuple[]), evidenceRefs: sorted(ref tuple[]), disputeSetRef, hasDrift: boolean|null, revisionCount, variants: sorted({ origin, justification, determinacy, statementClass: { shape, eqClass }, sourceRefs: sorted(ref tuple[]) }[]), duplicateSourceRefCount, duplicateEvidenceRefCount }`
+   - **`disputeSets[]`:** `{ canonToken, langRef, stage, dataTag, adrRef, claimRefs: sorted(ref tuple[]), backlinkClaimRefs: sorted(ref tuple[]), hasLanguageMismatchInUnion: boolean, w08OverlapPresent: boolean, hasStatementOrDeterminacyConflict: boolean, duplicateClaimRefCount }`
+   - **`ligNodes[]`:** `{ canonToken, langRef, type, combinatorKind|null, determinacy|null, dataTag, axisRef, mechanismRef, claimRef, scopeRegions: sorted({ shape, eqClass }[]) }`
+   - **`ligEdges[]`:** `{ langRef, type, hasCondition: boolean, fromRef, toRef, isSelfLoop: boolean, hasCrossLangEndpoint: boolean }`
+   - **`adrs[]`:** `{ canonToken, status, linkedDocsCount }`
+   - **Other top-level arrays** (`openQuestions`, `foundationDocs`, `auditItems`, `scenarios`, `epistemicChecks`): sorted multisets of their enum/status fields (`severity`/`status`/`verdict`/`layer`) plus `OpenQuestionRecord.linkedAdr` refClass.
+6. **Explicit Duplicate, Asymmetry & Canonical Tie Summary Block:**
+   - `duplicateIdsByCollection`: count of duplicate raw `id` entries inside each registry (never collapsed by a `Map`!)
    - `duplicateClaimKeyGroups`: `{ sameLanguageSizes: sorted(number[]), crossLanguageSizes: sorted(number[]) }`
    - `evidenceBacklinkAsymmetry`: `{ evClaimNotInClaimEvidenceIds: number, claimEvidenceIdMissingOrMismatch: number }`
+   - `canonicalTieSummary`: `{ canonicalTieDetected: boolean, tiedGroupSizes: sorted({ collection, groupSize }[]) }`
 7. **Coverage-Relevant Structural Flags:**
-   - Directly represented by the projections above, covering all 6 buckets (`single_language`, `multi_language_cross_link`, `complete_refs`, `missing_or_dangling_refs`, `overlapping_scope_dispute`, `disjoint_source_present`) plus epistemic shapes (`has_verified_claim_candidate`, `has_whitespace_scope_coverage`, `has_runtime_obs_normative`, `has_unknown_without_ev`, `has_hypothesis_without_ev`, `has_active_dispute_with_verified_ev`).
-   - *Note:* Exact refinement of the 6 bucket predicates themselves (**W-07**, **W-08**, **W-09**) is **deferred to Phase 2**.
+   - Directly aligned with the finalized Phase 2 bucket predicates in `docs/transfer/B03_DESIGN_BINDING_GATE.md` §4.1–4.3 (`W-07`, `W-08`, `W-09`) plus epistemic sub-counters (`has_verified_claim_candidate`, `has_whitespace_scope_coverage`, `has_runtime_obs_normative`, `has_unknown_without_ev`, `has_hypothesis_without_ev`, `has_active_dispute_with_verified_ev`).
 
 ### 1.5 Exact Normalization Pipeline (8 Steps)
 
 1. Validate input shape; reject non-finite numbers and unknown enum values with an explicit error (no silent coercion).
 2. Classify all relevant strings as `'EMPTY' | 'WHITESPACE_ONLY' | 'NON_EMPTY'`; apply `NFC` + `trim` + collapse `\s+` + `toLowerCase` for `'NON_EMPTY'` equivalence keys.
 3. Build duplicate-ID and duplicate-reference counters **before** indexing registries.
-4. Build equivalence classes (`SC*`, `EC*`, `S*`, `P*`, `K*`, `DX*`) in deterministic ASCII order.
-5. Run 2-round deterministic structural node refinement and assign canonical indices (`L*`, `M*`, `SRC*`, `EV*`, `C*`, `D*`, `N*`, `ADR*`).
+4. Build equivalence classes (`SC*`, `EC*`, `S*`, `P*`, `ST*`, `K*`, `DX*`) purely from structural frequency/role signatures (zero raw wording, raw IDs, or array-index dependence).
+5. Run iterative WL neighborhood refinement (to fixed point / `maxRounds`) and assign order-independent `canonToken` values (shared twin-group tokens + explicit `canonicalTieSummary` on residual ties).
 6. Assemble canonical projection object containing explicit keys (absent/`undefined` → `null`, empty arrays → `[]`, multisets sorted in ASCII code-unit order preserving duplicates).
 7. Serialize via canonical JSON serializer (keys sorted by ASCII code-unit order recursively, compact, UTF-8, no BOM).
 8. Compute `SHA-256` hex digest (lowercase, 64 chars) and prefix with `fp:v1:sha256:`.
 
 ### 1.6 Determinism & Guarantees
 
-- **Same structure, different noise → identical `stateFingerprint`:** changing `seed`, `iteration`, `lastUpdated`, `updatedAt`, `observedAt`, `ClaimRevision.timestamp`/`author`, arbitrary display titles/descriptions, or performing a consistent renaming of all entity `id`s yields the **exact same** `fp:v1:sha256:...`.
-- **Same counts, different structure → distinct `stateFingerprint`:** e.g. swapping `determinacy`, changing `VALID_SAME_LANG` to `VALID_CROSS_LANG`, flipping `dataTag` (`VERIFIED` ↔ `DEMO`), turning `EMPTY` into `WHITESPACE_ONLY`, detaching an `Evidence` backlink, changing a `DisputeSet.stage`, or making one `Source` unreferenced changes the canonical JSON and produces a **different** digest.
+- **Same structure, different noise → identical `stateFingerprint`:** changing `seed`, `iteration`, `lastUpdated`, `updatedAt`, `observedAt`, `ClaimRevision.timestamp`/`author`, arbitrary display wording, permuting array element order, performing a consistent renaming of all entity `id`s, or uniformly renaming `subject`/`predicate`/`anchorScope`/`statement` strings while preserving their equality/overlap topology yields the **exact same** `fp:v1:sha256:...`.
+- **Same counts, different structure → distinct `stateFingerprint`:** e.g. swapping `determinacy`, changing `VALID_SAME_LANG` to `VALID_CROSS_LANG`, flipping `dataTag` (`VERIFIED` ↔ `DEMO`), turning `EMPTY` into `WHITESPACE_ONLY`, making two `Claim`/`ClaimVariant` `statementClass` tokens equal vs distinct (`W-08`), detaching an `Evidence` backlink, changing `DisputeSet.stage`, or making one `Source` unreferenced (`W-09`) changes the canonical JSON and produces a **different** digest.
 
 ### 1.7 Explicit Limitations of `stateFingerprint`
 
-1. **Projection equality ≠ universal semantic equivalence:** two states differing only in free-text wording (`statement`, `title`, `description`, `summary`) with identical equivalence classes, enums, and link topology intentionally produce the same `stateFingerprint`. It measures **structural/epistemic diversity under `fp:v1`**, not full natural-language meaning.
-2. **Symmetric-graph automorphism residual risk:** 2-round WL refinement resolves almost all practical PLI graphs, but contrived perfectly regular graphs (where two non-isomorphic configurations share identical 2-hop multisets) could tie and fall back to input-independent tie-breaking or, in rare edge cases, collide structurally.
+1. **Projection equality ≠ universal semantic equivalence:** two states differing in concrete prose wording (`statement`, `subject`, `predicate`, `anchorScope`, `title`, `summary`) with identical equivalence-class topology (`S*`, `P*`, `SC*`, `ST*`), enums, and link graph intentionally produce the same `stateFingerprint`. It measures **structural/epistemic diversity under `fp:v1`**, not natural-language meaning.
+2. **No GI-completeness / absolute injectivity guarantee:** iterative WL refinement (`fp:v1`) handles practical PLI graphs deterministically without input-order/ID leakage, but does **not** guarantee full graph-isomorphism completeness on arbitrary symmetric/regular graphs. Any unresolved symmetry is explicitly flagged via `canonicalTieSummary.canonicalTieDetected === true` rather than silently broken by input order.
 3. **SHA-256 collision assumption:** relies on standard cryptographic collision resistance of SHA-256 (negligible practical risk, not a mathematical proof of injectivity over infinite inputs).
-4. **Prose-only `anchorScope` semantics:** equivalence classes detect exact normalized sharing/equality of `anchorScope`/`scopeCoverage`, not informal natural-language subset/overlap meanings. (Further refinement of overlap rules belongs to Phase 2 **W-08**.)
+4. **Prose-only `anchorScope` semantics:** equivalence classes and `W-08` flags detect normalized lexical/token matching and `statementClass` / `determinacy` differences, not informal natural-language semantic subset/contradiction meanings (deferred to `P1-strict`).
 
 ### 1.8 Revised `diversityOk` Rule (Bound to `stateFingerprint`)
 
