@@ -97,6 +97,11 @@ npm run preview  # предпросмотр собранного dist/
 │   │   ├── ADR-008-four-l6-contours.md
 │   │   ├── ADR-009-claim-identity-and-dispute-lifecycle.md
 │   │   └── ADR-010-unknown-hypothesis-evidence.md
+│   ├── apsm/
+│   │   ├── README.md
+│   │   ├── PACKAGE_00_MASTER_CONTEXT.md
+│   │   ├── PACKAGE_01_ARCHITECTURE.md
+│   │   └── PACKAGE_02_DATA_MODEL.md
 │   └── audit/
 │       └── PLI_INDEPENDENT_AUDIT_FOUNDATION_0.6.2.md
 ├── src/
@@ -138,3 +143,4 @@ npm run preview  # предпросмотр собранного dist/
 | [docs/adr/README.md](./docs/adr/README.md) | Реестр архитектурных решений (`ADR-008`–`ADR-010`) |
 | [docs/audit/PLI_INDEPENDENT_AUDIT_FOUNDATION_0.6.2.md](./docs/audit/PLI_INDEPENDENT_AUDIT_FOUNDATION_0.6.2.md) | Независимый аудит, список дефектов и вердикт готовности |
 | [POST_GITHUB_PACKAGING_AUDIT.md](./POST_GITHUB_PACKAGING_AUDIT.md) | Проверка упаковки после экспорта в GitHub (lock-файлы, зависимости, чистый `npm ci`) |
+| [docs/apsm/README.md](./docs/apsm/README.md) | Спецификации надстройки `APSM–Q4–PLI` (`PACKAGE 00–02`; **не реализованы в `src/`**) |

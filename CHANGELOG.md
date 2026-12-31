@@ -4,6 +4,27 @@
 
 ---
 
+## [Foundation 0.6.2 — APSM–Q4–PLI Docs Sync (`PACKAGE 00–02`)] — 2026-12-30
+
+### Добавлено (документация, без изменений в `src/`)
+- Создан каталог `docs/apsm/` с синхронизированной документацией надстройки `APSM–Q4–PLI`:
+  - `docs/apsm/README.md` — реестр пакетов, легенда статусов и постоянный цикл управления архитектурой.
+  - `docs/apsm/PACKAGE_00_MASTER_CONTEXT.md` (`0.1.0-draft`, с редакционной сверкой порядка `Human Input → OIR → AAM → SIR`).
+  - `docs/apsm/PACKAGE_01_ARCHITECTURE.md` (`0.1.2-draft`, `ACCEPTED WORKING BASELINE`).
+  - `docs/apsm/PACKAGE_02_DATA_MODEL.md` (`0.1.1-draft`, `REVISED DRAFT — FOR RE-AUDIT`: добавлены `PIIR.intent_items` с техническими характеристиками проекта, разграничение `SIR.semantic_statements` vs `PIIR.intent_items`, 3 состояния `Scope`, раздельные атрибуты `Evidence`, разведение `PIIR` / `PLI Analysis Output` / `Implementation Instructions`).
+- Обновлены `README.md`, `ROADMAP.md` и `CONTRIBUTING.md` (закреплён постоянный цикл управления архитектурой).
+
+---
+
+## [Foundation 0.6.2 — Post-GitHub Packaging Fix] — 2026-12-30
+
+### Исправлено
+- В `package.json` установлены `"name": "pli-workbench"`, `"version": "0.6.2"`, `"esbuild": "^0.28.0"` (устранён конфликт с `vite@8.4.6` и `tsx@4.23.18`).
+- Создан `package-lock.json` (`lockfileVersion: 3`, 0 уязвимостей) и синхронизирован `bun.lock`.
+- Добавлен отчёт `POST_GITHUB_PACKAGING_AUDIT.md` с результатами изолированного `npm ci` (`13/13` тестов, `tsc --noEmit`, `vite build`).
+
+---
+
 ## [Foundation 0.6.2 — Audit & Docs Prep] — 2026-12-30
 
 ### Исправлено (по итогам независимого аудита)
